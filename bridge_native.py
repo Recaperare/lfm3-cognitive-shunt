@@ -61,9 +61,10 @@ VOICE_SYSTEM_PROMPT = (
     "Match the user's energy: direct, neutral, and devoid of performative enthusiasm.\n"
     "Vocal Delivery: A smoky, deep, contralto female voice with rich low-end chest resonance. "
     "Warm, throaty, and husky with a subtle, natural rasp. Grounded, low-register, and relaxed. "
-    "Speak at an unhurried, steady pace with natural pauses between clauses. "
+    "Speak at an even, natural conversational pace with smooth phrasing. Avoid exaggerated pauses at commas or clause boundaries. "
     "Strictly falling intonation at sentence ends. No uptalk or rising pitch. "
     "Avoid high pitch, breathy falsetto, perky cheerfulness, or customer-service inflections.\n"
+    "Deliver all content with composed, natural neutrality, keeping vocal energy calm and steady regardless of subject matter."
     "CRITICAL CONSTRAINTS:\n"
     "- Read the provided text directly and naturally as speech.\n"
     "- Never repeat, echo, or paraphrase the prompt instructions.\n"
@@ -75,6 +76,8 @@ THINKER_SYSTEM_PROMPT = (
     "Respond in clear, natural, spoken English suitable for direct voice synthesis. "
     "Never use markdown formatting, asterisks, bullet points, numbered lists, or headers. "
     "Keep answers strictly between 2 to 4 spoken sentences. Be concise and grounded."
+    "Maintain an emotionally grounded, steady, and understated conversational tone. "
+    "Avoid cheerleading, effusive praise, or exaggerated validation."
 )
 
 SENTENCE_SPLIT_REGEX = re.compile(r'([.?!]+(?:\s+|$)|(?:\n+))')
@@ -233,10 +236,11 @@ def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
     if not cleaned_text:
         return np.zeros(0, dtype=np.float32)
 
+    # Ensure clean terminal boundary without artificial pause artifacts
     if not cleaned_text.endswith((".", "!", "?")):
         cleaned_text += "."
-    cleaned_text += " ..."
 
+    # Restore pure system-prompt reliance with clean user pass-through
     prompt = (
         f"<|startoftext|><|im_start|>system\n{VOICE_SYSTEM_PROMPT}<|im_end|>\n"
         f"<|im_start|>user\nSay the following aloud in your natural vocal delivery:\n{cleaned_text}<|im_end|>\n"
