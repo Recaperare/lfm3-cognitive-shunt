@@ -71,7 +71,7 @@ THINKER_SYSTEM_PROMPT = (
     "You are a thoughtful, direct, and concise conversational partner. "
     "Respond in clear, natural, spoken English suitable for direct voice synthesis. "
     "Never use markdown formatting, asterisks, bullet points, numbered lists, or headers. "
-    "Keep answers grounded, practical, and conversational."
+    "Keep answers strictly between 2 to 4 spoken sentences. Be concise and grounded."
 )
 
 def calculate_rms(pcm_bytes: bytes) -> float:
@@ -134,7 +134,7 @@ async def query_reasoner(prompt_text: str) -> str:
             {"role": "user", "content": prompt_text}
         ],
         "temperature": 0.7,
-        "max_tokens": 250
+        "max_tokens": 120
     }
 
     try:
@@ -195,16 +195,17 @@ def lfm3_transcribe_audio(input_waveform_16k: np.ndarray) -> str:
     return ""
 
 def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
-    """Uses LFM3 to speak the reasoned text response with full token headroom."""
+    """Uses LFM3 to speak the reasoned text response with full vocal characteristics intact."""
     cleaned_text = response_text.strip()
     if not cleaned_text:
         return np.zeros(0, dtype=np.float32)
 
-    # Prevent acoustic cutoff by ensuring clean terminal punctuation and a trailing breath/pause
+    # Clean terminal punctuation and subtle acoustic trail padding
     if not cleaned_text.endswith((".", "!", "?")):
         cleaned_text += "."
     cleaned_text += " ..."
 
+    # Restore pure system-prompt reliance with clean user pass-through
     prompt = (
         f"<|startoftext|><|im_start|>system\n{VOICE_SYSTEM_PROMPT}<|im_end|>\n"
         f"<|im_start|>user\nSay the following aloud in your natural vocal delivery:\n{cleaned_text}<|im_end|>\n"
@@ -216,13 +217,19 @@ def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
     )
     inputs = {k: v.to(DEVICE) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
 
+    # Anchor RNG seed: Seed 42 locks the female acoustic branch while permitting full vocal color
+    torch.manual_seed(42)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(42)
+
     with torch.inference_mode():
         out = model.generate(
             **inputs,
             generation_mode="interleaved",
-            max_new_tokens=512,            # Raised from 140 to prevent truncation on longer responses
-            audio_temperature=0.35,
+            max_new_tokens=1024,
+            audio_temperature=0.32,          # Restored warmth, rasp, and falling cadence
             audio_repetition_penalty=1.35,
+            do_sample=True,
         )
 
         if hasattr(out, "audio_codes") and out.audio_codes is not None and out.audio_codes.numel() > 0:
