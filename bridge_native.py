@@ -115,8 +115,12 @@ def save_debug_wav(filename: str, pcm_bytes: bytes, sr: int):
             wf.setsampwidth(2)
             wf.setframerate(sr)
             wf.writeframes(pcm_bytes)
-    except Exception:
-        pass
+            # Guarantee the file is flushed to disk before the browser requests /play_last
+            if hasattr(wf, "_file") and wf._file:
+                wf._file.flush()
+                os.fsync(wf._file.fileno())
+    except Exception as e:
+        logger.warning(f"Failed to write wav {filename}: {e}")
 
 async def query_reasoner(prompt_text: str) -> str:
     """Sends user transcription to Qwen 2.5 7B running on standalone llama-server (port 8083)."""
@@ -191,10 +195,19 @@ def lfm3_transcribe_audio(input_waveform_16k: np.ndarray) -> str:
     return ""
 
 def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
-    """Uses LFM3 to speak the reasoned text response."""
+    """Uses LFM3 to speak the reasoned text response with full token headroom."""
+    cleaned_text = response_text.strip()
+    if not cleaned_text:
+        return np.zeros(0, dtype=np.float32)
+
+    # Prevent acoustic cutoff by ensuring clean terminal punctuation and a trailing breath/pause
+    if not cleaned_text.endswith((".", "!", "?")):
+        cleaned_text += "."
+    cleaned_text += " ..."
+
     prompt = (
         f"<|startoftext|><|im_start|>system\n{VOICE_SYSTEM_PROMPT}<|im_end|>\n"
-        f"<|im_start|>user\nSay the following aloud in your natural vocal delivery:\n{response_text}<|im_end|>\n"
+        f"<|im_start|>user\nSay the following aloud in your natural vocal delivery:\n{cleaned_text}<|im_end|>\n"
         f"<|im_start|>assistant\n"
     )
     inputs = processor(
@@ -207,7 +220,7 @@ def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
         out = model.generate(
             **inputs,
             generation_mode="interleaved",
-            max_new_tokens=140,
+            max_new_tokens=512,            # Raised from 140 to prevent truncation on longer responses
             audio_temperature=0.35,
             audio_repetition_penalty=1.35,
         )
@@ -302,6 +315,7 @@ async def direct_stream_endpoint(client_ws: WebSocket):
             logger.error(f"Turn error: {e}", exc_info=True)
         finally:
             is_synthesizing = False
+            torch.cuda.empty_cache()
 
     try:
         while True:
