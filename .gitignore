@@ -1,0 +1,48 @@
+# Python Bytecode and Caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+
+# Virtual Environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Hugging Face, Torch & Model Weights / Caches
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.onnx
+.cache/
+hf_cache/
+torch_cache/
+
+# Logs, Server Dumps, & Transcripts
+*.log
+*.tsv
+*.csv
+transcripts/
+audio_dumps/
+*.wav
+*.pcm
+
+# Environment Variables & Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Editor & OS Metadata
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
