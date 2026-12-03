@@ -136,22 +136,25 @@
 
 <div id="sidebar">
   <h2>LFM3 CONSOLE</h2>
-  <div id="status" class="status-badge">Standby</div>
-  
-  <div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase; font-weight: 700;">Mic Activity</div>
+  <div id="status" class="status-badge">Muted</div>
+
+  <!-- Microphone Control Block -->
+  <div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase; font-weight: 700; margin-top: 4px;">Microphone</div>
+  <div class="btn-group">
+    <button id="sessionBtn" class="control-btn btn-talk">Mic On (Space)</button>
+    <button id="muteBtn" class="control-btn btn-stop">Mic Off (Esc)</button>
+  </div>
+
+  <!-- Activity Meter -->
+  <div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase; font-weight: 700; margin-top: 4px;">Mic Activity</div>
   <div class="vu-container">
     <div id="vu-bar" class="vu-bar"></div>
   </div>
 
-  <div class="btn-group">
-    <button id="talkBtn" class="control-btn btn-talk">Talk (Space)</button>
-    <button id="stopBtn" class="control-btn btn-stop">Cut Playback</button>
-  </div>
-
   <div class="sidebar-help">
     <strong>Controls:</strong><br>
-    - <strong>Space:</strong> Start/Finish<br>
-    - <strong>Cut:</strong> Silence
+    - <strong>Space:</strong> Mic On / Off<br>
+    - <strong>Esc:</strong> Instant Mute
   </div>
 </div>
 
@@ -159,7 +162,7 @@
   <div id="transcript-container">
     <div class="msg-bubble assistant">
       <span class="msg-time">System</span>
-      Ready. Press Spacebar or click "Talk" to begin your turn.
+      Session ready. Click "Listen" or tap Spacebar to open the microphone.
     </div>
   </div>
 </div>
@@ -170,9 +173,15 @@ let audioCtx = null;
 let mediaStream = null;
 let processorNode = null;
 let currentSourceNode = null;
-let isRecording = false;
 
-// Interleaved audio playback queue state
+// Session & Voice Activity Detection (VAD) parameters
+let isSessionActive = false;
+let isSpeakingToMic = false;
+let silenceTimer = null;
+const SILENCE_THRESHOLD_RMS = 0.020;  // Threshold separating voice from noise floor
+const SILENCE_DURATION_MS = 900;       // Conversational pause duration before turn commit
+
+// Audio playback queue state
 let audioQueue = [];
 let isPlayingChunk = false;
 let currentAssistantBubble = null;
@@ -194,7 +203,7 @@ function appendUserMessage(text) {
   bubble.innerHTML = `<span class="msg-time">You • ${time}</span><span>${text}</span>`;
   container.appendChild(bubble);
   container.scrollTop = container.scrollHeight;
-  // Reset assistant active bubble so incoming reply starts fresh
+
   currentAssistantBubble = null;
   currentAssistantTextSpan = null;
 }
@@ -227,7 +236,6 @@ function cutAudioOutput() {
       currentSourceNode = null;
     } catch (e) {}
   }
-  if (!isRecording) updateStatus("Standby", "");
 }
 
 async function ensureAudioContext() {
@@ -243,7 +251,11 @@ async function ensureAudioContext() {
 function playNextChunk() {
   if (audioQueue.length === 0) {
     isPlayingChunk = false;
-    if (!isRecording) updateStatus("Standby", "");
+    if (isSessionActive) {
+      updateStatus("Listening", "recording");
+    } else {
+      updateStatus("Muted", "");
+    }
     return;
   }
 
@@ -278,7 +290,7 @@ function playNextChunk() {
 
     currentSourceNode.start(0);
   } catch (err) {
-    console.error("Audio chunk playback error:", err);
+    console.error("[LFM3] Chunk playback error:", err);
     playNextChunk();
   }
 }
@@ -308,7 +320,9 @@ async function ensureAudioPipeline() {
 
   processorNode.onaudioprocess = (e) => {
     const vu = document.getElementById("vu-bar");
-    if (!isRecording || !ws || ws.readyState !== WebSocket.OPEN) {
+    
+    // Discard frames if muted, playing audio, or offline
+    if (!isSessionActive || isPlayingChunk || !ws || ws.readyState !== WebSocket.OPEN) {
       if (vu) vu.style.width = "0%";
       return;
     }
@@ -324,7 +338,36 @@ async function ensureAudioPipeline() {
       const s = Math.max(-1, Math.min(1, inputData[i]));
       pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
     }
-    ws.send(pcm16.buffer);
+
+    // Silence detection gate
+    if (rms > SILENCE_THRESHOLD_RMS) {
+      if (!isSpeakingToMic) {
+        isSpeakingToMic = true;
+        updateStatus("Hearing Speech...", "recording");
+        ws.send(JSON.stringify({ type: "start_turn" }));
+      }
+      
+      if (silenceTimer) {
+        clearTimeout(silenceTimer);
+        silenceTimer = null;
+      }
+
+      ws.send(pcm16.buffer);
+
+    } else if (isSpeakingToMic) {
+      // Stream natural silence decay
+      ws.send(pcm16.buffer);
+
+      if (!silenceTimer) {
+        silenceTimer = setTimeout(() => {
+          isSpeakingToMic = false;
+          silenceTimer = null;
+          updateStatus("Processing...", "processing");
+          if (vu) vu.style.width = "0%";
+          ws.send(JSON.stringify({ type: "commit_turn" }));
+        }, SILENCE_DURATION_MS);
+      }
+    }
   };
 }
 
@@ -338,6 +381,7 @@ function ensureSocket(callback) {
   ws.binaryType = "arraybuffer";
 
   ws.onopen = () => {
+    console.log("[LFM3] WebSocket connection established.");
     if (callback) callback();
   };
 
@@ -355,69 +399,98 @@ function ensureSocket(callback) {
         }
       } else if (msg.type === "turn_complete") {
         if (!isPlayingChunk && audioQueue.length === 0) {
-          updateStatus("Standby", "");
+          updateStatus(isSessionActive ? "Listening" : "Muted", isSessionActive ? "recording" : "");
         }
       }
     }
   };
 
   ws.onclose = () => {
+    console.warn("[LFM3] WebSocket closed.");
     ws = null;
-    isRecording = false;
-    updateStatus("Standby", "");
-    const btn = document.getElementById("talkBtn");
-    if (btn) {
-      btn.textContent = "Talk (Space)";
-      btn.classList.remove("is-recording");
-    }
+    isSessionActive = false;
+    isSpeakingToMic = false;
+    updateStatus("Muted", "");
+    const btn = document.getElementById("sessionBtn");
+	if (btn) {
+  btn.textContent = "Mic On (Space)";
+  btn.classList.remove("is-recording");
+}
   };
 }
 
-async function toggleTalk() {
-  try {
-    await ensureAudioPipeline();
-  } catch (err) {
-    console.error("Microphone access error:", err);
-    alert("Could not access microphone: " + err.message);
-    return;
+function setSessionMute() {
+  isSessionActive = false;
+  isSpeakingToMic = false;
+  if (silenceTimer) {
+    clearTimeout(silenceTimer);
+    silenceTimer = null;
   }
+  cutAudioOutput();
+  updateStatus("Muted", "");
+  
+  const btn = document.getElementById("sessionBtn");
+  if (btn) {
+    btn.textContent = "Mic On (Space)";
+    btn.classList.remove("is-recording");
+  }
+}
 
-  ensureSocket(() => {
-    isRecording = !isRecording;
-    const btn = document.getElementById("talkBtn");
-    const vu = document.getElementById("vu-bar");
+async function toggleListeningSession() {
+  const btn = document.getElementById("sessionBtn");
 
-    if (isRecording) {
-      cutAudioOutput();
-      if (btn) {
-        btn.textContent = "Finish Turn";
-        btn.classList.add("is-recording");
-      }
-      updateStatus("Recording...", "recording");
-      ws.send(JSON.stringify({ type: "start_turn" }));
-    } else {
-      if (btn) {
-        btn.textContent = "Talk (Space)";
-        btn.classList.remove("is-recording");
-      }
-      updateStatus("Processing...", "processing");
-      if (vu) vu.style.width = "0%";
-      ws.send(JSON.stringify({ type: "commit_turn" }));
+  if (!isSessionActive) {
+    isSessionActive = true;
+    if (btn) {
+      btn.textContent = "Live / Streaming";
+      btn.classList.add("is-recording");
     }
-  });
+    updateStatus("Listening", "recording");
+    cutAudioOutput();
+
+    try {
+      ensureSocket(async () => {
+        try {
+          await ensureAudioPipeline();
+        } catch (err) {
+          console.error("[LFM3] Audio hardware error:", err);
+          alert("Microphone Error: " + err.message);
+          setSessionMute();
+        }
+      });
+    } catch (err) {
+      console.error("[LFM3] Socket failure:", err);
+      setSessionMute();
+    }
+  } else {
+    setSessionMute();
+  }
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  const talkBtn = document.getElementById("talkBtn");
-  const stopBtn = document.getElementById("stopBtn");
+  const sessionBtn = document.getElementById("sessionBtn");
+  const muteBtn = document.getElementById("muteBtn");
 
-  if (talkBtn) talkBtn.addEventListener("click", toggleTalk);
-  if (stopBtn) stopBtn.addEventListener("click", cutAudioOutput);
+  if (sessionBtn) {
+    sessionBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      toggleListeningSession();
+    });
+  }
+
+  if (muteBtn) {
+    muteBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      setSessionMute();
+    });
+  }
 
   window.addEventListener("keydown", (e) => {
-    if (e.code === "Space" && (e.target === document.body || e.target === talkBtn)) {
+    if (e.code === "Space" && (e.target === document.body || e.target === sessionBtn)) {
       e.preventDefault();
-      toggleTalk();
+      toggleListeningSession();
+    } else if (e.code === "Escape") {
+      setSessionMute();
     }
   });
 });
