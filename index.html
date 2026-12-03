@@ -172,17 +172,11 @@ let processorNode = null;
 let currentSourceNode = null;
 let isRecording = false;
 
-function appendMessage(role, text) {
-  const container = document.getElementById("transcript-container");
-  if (!container) return;
-  const bubble = document.createElement("div");
-  bubble.className = "msg-bubble " + role;
-  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const label = role === "user" ? "You" : "Assistant";
-  bubble.innerHTML = `<span class="msg-time">${label} • ${time}</span>${text}`;
-  container.appendChild(bubble);
-  container.scrollTop = container.scrollHeight;
-}
+// Interleaved audio playback queue state
+let audioQueue = [];
+let isPlayingChunk = false;
+let currentAssistantBubble = null;
+let currentAssistantTextSpan = null;
 
 function updateStatus(label, cls) {
   const badge = document.getElementById("status");
@@ -191,7 +185,41 @@ function updateStatus(label, cls) {
   badge.className = "status-badge " + (cls || "");
 }
 
+function appendUserMessage(text) {
+  const container = document.getElementById("transcript-container");
+  if (!container) return;
+  const bubble = document.createElement("div");
+  bubble.className = "msg-bubble user";
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  bubble.innerHTML = `<span class="msg-time">You • ${time}</span><span>${text}</span>`;
+  container.appendChild(bubble);
+  container.scrollTop = container.scrollHeight;
+  // Reset assistant active bubble so incoming reply starts fresh
+  currentAssistantBubble = null;
+  currentAssistantTextSpan = null;
+}
+
+function appendAssistantChunk(text) {
+  const container = document.getElementById("transcript-container");
+  if (!container) return;
+  
+  if (!currentAssistantBubble) {
+    currentAssistantBubble = document.createElement("div");
+    currentAssistantBubble.className = "msg-bubble assistant";
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    currentAssistantBubble.innerHTML = `<span class="msg-time">Assistant • ${time}</span>`;
+    currentAssistantTextSpan = document.createElement("span");
+    currentAssistantBubble.appendChild(currentAssistantTextSpan);
+    container.appendChild(currentAssistantBubble);
+  }
+  
+  currentAssistantTextSpan.textContent += (currentAssistantTextSpan.textContent ? " " : "") + text;
+  container.scrollTop = container.scrollHeight;
+}
+
 function cutAudioOutput() {
+  audioQueue = [];
+  isPlayingChunk = false;
   if (currentSourceNode) {
     try {
       currentSourceNode.stop();
@@ -202,29 +230,62 @@ function cutAudioOutput() {
   if (!isRecording) updateStatus("Standby", "");
 }
 
-async function playAudioBuffer(arrayBuffer) {
+async function ensureAudioContext() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+  }
+  if (audioCtx.state === 'suspended') {
+    await audioCtx.resume();
+  }
+  return audioCtx;
+}
+
+function playNextChunk() {
+  if (audioQueue.length === 0) {
+    isPlayingChunk = false;
+    if (!isRecording) updateStatus("Standby", "");
+    return;
+  }
+
+  isPlayingChunk = true;
+  updateStatus("Speaking", "speaking");
+  const pcmBase64 = audioQueue.shift();
+
   try {
-    cutAudioOutput();
-    updateStatus("Speaking", "speaking");
-    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    const binaryString = window.atob(pcmBase64);
+    const len = binaryString.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binaryString.charCodeAt(i);
+    }
+
+    const int16Array = new Int16Array(bytes.buffer);
+    const buffer = audioCtx.createBuffer(1, int16Array.length, 24000);
+    const channelData = buffer.getChannelData(0);
+
+    for (let i = 0; i < int16Array.length; i++) {
+      channelData[i] = int16Array[i] / 32768.0;
+    }
+
     currentSourceNode = audioCtx.createBufferSource();
-    currentSourceNode.buffer = audioBuffer;
+    currentSourceNode.buffer = buffer;
     currentSourceNode.connect(audioCtx.destination);
+
     currentSourceNode.onended = () => {
       currentSourceNode = null;
-      if (!isRecording) updateStatus("Standby", "");
+      playNextChunk();
     };
+
     currentSourceNode.start(0);
   } catch (err) {
-    console.error("Playback error:", err);
-    updateStatus("Standby", "");
+    console.error("Audio chunk playback error:", err);
+    playNextChunk();
   }
 }
 
 async function ensureAudioPipeline() {
-  if (audioCtx && mediaStream) return;
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
-  await audioCtx.resume();
+  await ensureAudioContext();
+  if (mediaStream) return;
 
   mediaStream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -284,13 +345,18 @@ function ensureSocket(callback) {
     if (typeof e.data === "string") {
       const msg = JSON.parse(e.data);
       if (msg.type === "user_transcript" && msg.text) {
-        appendMessage("user", msg.text);
-      } else if (msg.type === "transcript" && msg.text) {
-        appendMessage("assistant", msg.text);
-      } else if (msg.type === "play_turn") {
-        const res = await fetch("/play_last");
-        const buf = await res.arrayBuffer();
-        await playAudioBuffer(buf);
+        appendUserMessage(msg.text);
+      } else if (msg.type === "text_chunk" && msg.text) {
+        appendAssistantChunk(msg.text);
+      } else if (msg.type === "audio_chunk" && msg.data) {
+        audioQueue.push(msg.data);
+        if (!isPlayingChunk) {
+          playNextChunk();
+        }
+      } else if (msg.type === "turn_complete") {
+        if (!isPlayingChunk && audioQueue.length === 0) {
+          updateStatus("Standby", "");
+        }
       }
     }
   };

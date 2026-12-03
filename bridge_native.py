@@ -5,10 +5,12 @@
 
 import asyncio
 import base64
+import io
 import json
 import logging
 import math
 import os
+import re
 import struct
 import sys
 import time
@@ -19,6 +21,7 @@ import httpx
 import numpy as np
 import torch
 import uvicorn
+
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -74,6 +77,8 @@ THINKER_SYSTEM_PROMPT = (
     "Keep answers strictly between 2 to 4 spoken sentences. Be concise and grounded."
 )
 
+SENTENCE_SPLIT_REGEX = re.compile(r'([.?!]+(?:\s+|$)|(?:\n+))')
+
 def calculate_rms(pcm_bytes: bytes) -> float:
     count = len(pcm_bytes) // 2
     if count == 0:
@@ -115,44 +120,17 @@ def save_debug_wav(filename: str, pcm_bytes: bytes, sr: int):
             wf.setsampwidth(2)
             wf.setframerate(sr)
             wf.writeframes(pcm_bytes)
-            # Guarantee the file is flushed to disk before the browser requests /play_last
             if hasattr(wf, "_file") and wf._file:
                 wf._file.flush()
                 os.fsync(wf._file.fileno())
     except Exception as e:
         logger.warning(f"Failed to write wav {filename}: {e}")
 
-async def query_reasoner(prompt_text: str) -> str:
-    """Sends user transcription to Qwen 2.5 7B running on standalone llama-server (port 8083)."""
-    if not prompt_text.strip():
-        return ""
-
-    payload = {
-        "model": "qwen2.5-7b-instruct",
-        "messages": [
-            {"role": "system", "content": THINKER_SYSTEM_PROMPT},
-            {"role": "user", "content": prompt_text}
-        ],
-        "temperature": 0.7,
-        "max_tokens": 120
-    }
-
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(REASONER_URL, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            return data["choices"][0]["message"]["content"].strip()
-    except Exception as err:
-        logger.error(f"[Reasoner Error] Could not query port 8083: {err}")
-        return prompt_text
-
 def lfm3_transcribe_audio(input_waveform_16k: np.ndarray) -> str:
     """Uses LFM3 to accurately transcribe the incoming user voice buffer."""
     if len(input_waveform_16k) < 3200:
         return ""
 
-    # Correct native chat template for audio-to-text transcription in LFM3-Omni
     prompt = (
         "<|startoftext|><|im_start|>system\n"
         "Transcribe the following audio recording verbatim. Output only the transcribed speech, nothing else.<|im_end|>\n"
@@ -174,7 +152,7 @@ def lfm3_transcribe_audio(input_waveform_16k: np.ndarray) -> str:
         with torch.inference_mode():
             out = model.generate(
                 **inputs,
-                max_new_tokens=96,
+                max_new_tokens=384,
                 temperature=0.0,
                 do_sample=False,
             )
@@ -194,18 +172,71 @@ def lfm3_transcribe_audio(input_waveform_16k: np.ndarray) -> str:
         logger.error(f"Transcription error: {e}", exc_info=True)
     return ""
 
+async def stream_sentences_from_reasoner(prompt_text: str, max_tokens: int = 256):
+    """
+    Streams SSE tokens from llama-server (port 8083) and yields 
+    completed sentences in real time.
+    """
+    buffer = ""
+    payload = {
+        "model": "qwen2.5-7b-instruct",
+        "messages": [
+            {"role": "system", "content": THINKER_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt_text}
+        ],
+        "max_tokens": max_tokens,
+        "stream": True,
+        "temperature": 0.7
+    }
+
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        async with client.stream("POST", REASONER_URL, json=payload) as response:
+            async for raw_line in response.aiter_lines():
+                line = raw_line.strip()
+                if not line or not line.startswith("data: "):
+                    continue
+                
+                data_str = line[6:]
+                if data_str == "[DONE]":
+                    break
+                
+                try:
+                    chunk = json.loads(data_str)
+                    delta = chunk["choices"][0]["delta"].get("content", "")
+                    if not delta:
+                        continue
+                    
+                    buffer += delta
+
+                    while True:
+                        match = SENTENCE_SPLIT_REGEX.search(buffer)
+                        if not match:
+                            break
+                        
+                        end_pos = match.end()
+                        sentence = buffer[:end_pos].strip()
+                        buffer = buffer[end_pos:]
+                        
+                        if sentence:
+                            yield sentence
+
+                except json.JSONDecodeError:
+                    continue
+
+    remaining = buffer.strip()
+    if remaining:
+        yield remaining
+
 def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
     """Uses LFM3 to speak the reasoned text response with full vocal characteristics intact."""
     cleaned_text = response_text.strip()
     if not cleaned_text:
         return np.zeros(0, dtype=np.float32)
 
-    # Clean terminal punctuation and subtle acoustic trail padding
     if not cleaned_text.endswith((".", "!", "?")):
         cleaned_text += "."
     cleaned_text += " ..."
 
-    # Restore pure system-prompt reliance with clean user pass-through
     prompt = (
         f"<|startoftext|><|im_start|>system\n{VOICE_SYSTEM_PROMPT}<|im_end|>\n"
         f"<|im_start|>user\nSay the following aloud in your natural vocal delivery:\n{cleaned_text}<|im_end|>\n"
@@ -217,7 +248,7 @@ def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
     )
     inputs = {k: v.to(DEVICE) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
 
-    # Anchor RNG seed: Seed 42 locks the female acoustic branch while permitting full vocal color
+    # Anchor RNG seed for consistent timbre
     torch.manual_seed(42)
     if torch.cuda.is_available():
         torch.cuda.manual_seed(42)
@@ -227,7 +258,7 @@ def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
             **inputs,
             generation_mode="interleaved",
             max_new_tokens=1024,
-            audio_temperature=0.32,          # Restored warmth, rasp, and falling cadence
+            audio_temperature=0.32,
             audio_repetition_penalty=1.35,
             do_sample=True,
         )
@@ -294,27 +325,48 @@ async def direct_stream_endpoint(client_ws: WebSocket):
 
             await client_ws.send_text(json.dumps({"type": "user_transcript", "text": user_text}))
 
-            # 2. Intercept and route to standalone Qwen 2.5 7B server (port 8083)
-            reasoned_response = await query_reasoner(user_text)
-            logger.info(f"Thinker Output: \"{reasoned_response}\"")
+            # 2. Stream sentences from Qwen and synthesize audio chunk-by-chunk
+            chunk_index = 0
+            full_reply_parts = []
 
-            # 3. Synthesize speech using LFM3 native vocal delivery
-            generated_24k = await loop.run_in_executor(
-                None, lfm3_synthesize_text_to_speech, reasoned_response
-            )
+            async for sentence in stream_sentences_from_reasoner(user_text):
+                full_reply_parts.append(sentence)
+                logger.info(f"[Interleave] Synthesizing chunk {chunk_index}: \"{sentence}\"")
 
-            gen_duration = round(time.time() - t0, 3)
-            audio_length = round(len(generated_24k) / 24000.0, 2)
+                # Push text chunk so the transcript bubble updates immediately
+                await client_ws.send_text(json.dumps({
+                    "type": "text_chunk",
+                    "index": chunk_index,
+                    "text": sentence
+                }))
 
-            if len(generated_24k) > 0 and reasoned_response:
-                logger.info(f"Direct turn completed ({gen_duration}s | {audio_length}s audio): \"{reasoned_response}\"")
-                pcm_out = float32_to_pcm16_bytes(generated_24k)
-                save_debug_wav(r"C:\Users\Erik\last_model_output.wav", pcm_out, 24000)
+                # Synthesize acoustic tokens for just this sentence slice
+                generated_24k = await loop.run_in_executor(
+                    None, lfm3_synthesize_text_to_speech, sentence
+                )
 
-                await client_ws.send_text(json.dumps({"type": "transcript", "text": reasoned_response}))
-                await client_ws.send_text(json.dumps({"type": "play_turn"}))
-            else:
-                logger.info("Turn discarded: No audio generated.")
+                if len(generated_24k) > 0:
+                    pcm_out = float32_to_pcm16_bytes(generated_24k)
+                    pcm_b64 = base64.b64encode(pcm_out).decode("utf-8")
+
+                    await client_ws.send_text(json.dumps({
+                        "type": "audio_chunk",
+                        "index": chunk_index,
+                        "data": pcm_b64,
+                        "sample_rate": 24000
+                    }))
+
+                chunk_index += 1
+
+            total_duration = round(time.time() - t0, 3)
+            full_text = " ".join(full_reply_parts)
+            logger.info(f"Interleaved turn completed ({total_duration}s | {chunk_index} chunks): \"{full_text}\"")
+
+            # Save full turn debug audio if needed or signal stream complete
+            await client_ws.send_text(json.dumps({
+                "type": "turn_complete",
+                "total_chunks": chunk_index
+            }))
 
         except WebSocketDisconnect:
             logger.info("Client disconnected during turn.")
