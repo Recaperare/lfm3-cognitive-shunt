@@ -151,6 +151,16 @@
     <div id="vu-bar" class="vu-bar"></div>
   </div>
 
+<!-- Video stream preview & controls -->
+<div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase; font-weight: 700; margin-top: 10px;">Multimodal Feed</div>
+<div class="btn-group" id="vision-controls">
+  <button id="btn-toggle-cam" type="button" class="control-btn" style="background: #334155; font-size: 0.78rem;">Camera</button>
+  <button id="btn-toggle-screen" type="button" class="control-btn" style="background: #334155; font-size: 0.78rem;">Screen</button>
+</div>
+<video id="vision-preview" autoplay playsinline muted style="width: 100%; max-height: 140px; object-fit: cover; display: none; margin-top: 8px; border-radius: 6px; border: 1px solid #334155; background: #000;"></video>
+<canvas id="vision-canvas" style="display: none;"></canvas>
+</div>
+
   <div class="sidebar-help">
     <strong>Controls:</strong><br>
     - <strong>Space:</strong> Mic On / Off<br>
@@ -186,6 +196,81 @@ let audioQueue = [];
 let isPlayingChunk = false;
 let currentAssistantBubble = null;
 let currentAssistantTextSpan = null;
+
+//Video state handling
+let activeVideoStream = null;
+let currentSource = null;
+
+const btnCam = document.getElementById('btn-toggle-cam');
+const btnScreen = document.getElementById('btn-toggle-screen');
+const videoElem = document.getElementById('vision-preview');
+const canvasElem = document.getElementById('vision-canvas');
+
+function stopVideoStream() {
+  if (activeVideoStream) {
+    activeVideoStream.getTracks().forEach(track => track.stop());
+    activeVideoStream = null;
+  }
+  currentSource = null;
+  videoElem.srcObject = null;
+  videoElem.style.display = 'none';
+  btnCam.style.background = '#334155';
+  btnScreen.style.background = '#334155';
+}
+
+async function toggleStream(sourceType) {
+  if (currentSource === sourceType) {
+    stopVideoStream();
+    return;
+  }
+
+  stopVideoStream();
+
+  try {
+    if (sourceType === 'screen') {
+      activeVideoStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { max: 5 } }
+      });
+      btnScreen.style.background = '#0284c7';
+    } else {
+      activeVideoStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { max: 15 } }
+      });
+      btnCam.style.background = '#0284c7';
+    }
+
+    currentSource = sourceType;
+    videoElem.srcObject = activeVideoStream;
+    videoElem.style.display = 'block';
+
+    // Handle user stopping screen share via native browser bar
+    activeVideoStream.getVideoTracks()[0].onended = () => {
+      stopVideoStream();
+    };
+  } catch (err) {
+    console.warn(`Could not start ${sourceType} stream:`, err);
+    stopVideoStream();
+  }
+}
+
+btnCam.onclick = () => toggleStream('camera');
+btnScreen.onclick = () => toggleStream('screen');
+
+function captureCurrentFrameBase64() {
+  if (!activeVideoStream || videoElem.readyState < 2) return null;
+
+  // Downsample to max width 640 while maintaining aspect ratio to limit payload size
+  const scale = Math.min(1, 640 / (videoElem.videoWidth || 640));
+  canvasElem.width = Math.round((videoElem.videoWidth || 640) * scale);
+  canvasElem.height = Math.round((videoElem.videoHeight || 480) * scale);
+
+  const ctx = canvasElem.getContext('2d');
+  ctx.drawImage(videoElem, 0, 0, canvasElem.width, canvasElem.height);
+
+  // 0.65 JPEG compression produces clean frames generally under 35-50 KB
+  const dataUrl = canvasElem.toDataURL('image/jpeg', 0.65);
+  return dataUrl.split(',')[1];
+}
 
 function updateStatus(label, cls) {
   const badge = document.getElementById("status");
@@ -398,7 +483,7 @@ async function ensureAudioPipeline() {
       // Natural trailing decay
       ws.send(pcm16.buffer);
 
-      if (!silenceTimer) {
+if (!silenceTimer) {
         silenceTimer = setTimeout(() => {
           isSpeakingToMic = false;
           silenceTimer = null;
@@ -410,7 +495,11 @@ async function ensureAudioPipeline() {
             ws.send(JSON.stringify({ type: "abort_turn" }));
           } else {
             updateStatus("Processing...", "processing");
-            ws.send(JSON.stringify({ type: "commit_turn" }));
+            const frameBase64 = captureCurrentFrameBase64();
+            ws.send(JSON.stringify({
+              type: "commit_turn",
+              image: frameBase64 // null if neither camera nor screen feed is active
+            }));
           }
 
           turnSpeechMs = 0;

@@ -27,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from transformers import AutoProcessor
 from transformers.dynamic_module_utils import get_class_from_dynamic_module
+from PIL import Image
 
 logging.basicConfig(
     level=logging.INFO,
@@ -274,6 +275,53 @@ def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
         else:
             return np.zeros(0, dtype=np.float32)
 
+from PIL import Image
+
+def lfm3_inspect_scene(pil_image: Image.Image, user_speech: str = "") -> str:
+    """Uses LFM3-Omni's native vision encoder to extract a grounded scene description."""
+    if pil_image is None:
+        return ""
+
+    prompt = (
+        "<|startoftext|><|im_start|>system\n"
+        "You are an accurate visual perception engine. Describe the user's provided image concisely in 1-2 direct sentences, focusing on key elements relevant to their question.<|im_end|>\n"
+        "<|im_start|>user\n"
+        "<|image|>\n"
+        f"Context question: {user_speech if user_speech else 'What do you see?'}<|im_end|>\n"
+        "<|im_start|>assistant\n"
+    )
+
+    try:
+        inputs = processor(
+            text=prompt,
+            images=pil_image,
+            return_tensors="pt",
+        )
+        inputs = {k: v.to(DEVICE) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
+
+        with torch.inference_mode():
+            out = model.generate(
+                **inputs,
+                max_new_tokens=160,
+                temperature=0.2,
+                do_sample=True,
+            )
+
+            if hasattr(out, "sequences") and out.sequences is not None:
+                prompt_len = inputs["input_ids"].shape[1]
+                gen_ids = out.sequences[0, prompt_len:]
+                vision_desc = processor.tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
+
+                for tag in ["</think>", "<|im_end|>", "<|endoftext|>", "Assistant:", "assistant"]:
+                    if tag in vision_desc:
+                        vision_desc = vision_desc.split(tag)[-1].strip()
+
+                logger.info(f"Visual Perception Extracted: '{vision_desc}'")
+                return vision_desc
+    except Exception as e:
+        logger.error(f"Visual inference error: {e}", exc_info=True)
+    return ""
+
 app = FastAPI()
 
 app.add_middleware(
@@ -308,7 +356,7 @@ async def direct_stream_endpoint(client_ws: WebSocket):
     interrupted_event = asyncio.Event()
     loop = asyncio.get_running_loop()
 
-    async def handle_turn(raw_pcm: bytes):
+    async def handle_turn(raw_pcm: bytes, image_b64: str = None):
         nonlocal is_synthesizing
         if len(raw_pcm) < 3200 or is_synthesizing:
             return
@@ -342,12 +390,32 @@ async def direct_stream_endpoint(client_ws: WebSocket):
 
             await client_ws.send_text(json.dumps({"type": "user_transcript", "text": user_text}))
 
-            # 2. Stream sentences from Qwen and synthesize audio chunk-by-chunk
+            # 2. Extract visual context if a frame was committed
+            vision_context = ""
+            if image_b64:
+                try:
+                    img_bytes = base64.b64decode(image_b64)
+                    pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+                    vision_context = await loop.run_in_executor(
+                        None, lfm3_inspect_scene, pil_img, cleaned_text
+                    )
+                except Exception as img_err:
+                    logger.warning(f"Failed decoding frame image: {img_err}")
+
+            # 3. Ground reasoner payload
+            if vision_context:
+                reasoner_prompt = (
+                    f"[Visual Context: The camera/screen shows: {vision_context}]\n"
+                    f"User asked: {user_text}"
+                )
+            else:
+                reasoner_prompt = user_text
+
+            # 4. Stream sentences from Qwen and synthesize audio chunk-by-chunk
             chunk_index = 0
             full_reply_parts = []
 
-            async for sentence in stream_sentences_from_reasoner(user_text):
-                # Check for client-side barge-in interrupt between sentence streams
+            async for sentence in stream_sentences_from_reasoner(reasoner_prompt):
                 if interrupted_event.is_set():
                     logger.info("[Interleave] Barge-in event tripped; breaking sentence generation.")
                     break
@@ -361,7 +429,6 @@ async def direct_stream_endpoint(client_ws: WebSocket):
                     "text": sentence
                 }))
 
-                # Synthesize acoustic tokens
                 generated_24k = await loop.run_in_executor(
                     None, lfm3_synthesize_text_to_speech, sentence
                 )
@@ -417,11 +484,14 @@ async def direct_stream_endpoint(client_ws: WebSocket):
                     logger.info("User started turn (recording).")
 
                 elif msg_type == "commit_turn":
-                    logger.info("User committed turn. Processing...")
+                    image_b64 = data.get("image")
+                    logger.info(f"User committed turn. Has image payload: {bool(image_b64)}")
                     if len(accumulated_pcm) > 0:
                         turn_data = bytes(accumulated_pcm)
                         accumulated_pcm.clear()
-                        current_turn_task = asyncio.create_task(handle_turn(turn_data))
+                        current_turn_task = asyncio.create_task(
+                            handle_turn(turn_data, image_b64=image_b64)
+                        )
 
                 elif msg_type == "abort_turn":
                     accumulated_pcm.clear()
