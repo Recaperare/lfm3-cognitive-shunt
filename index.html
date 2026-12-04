@@ -151,15 +151,14 @@
     <div id="vu-bar" class="vu-bar"></div>
   </div>
 
-<!-- Video stream preview & controls -->
-<div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase; font-weight: 700; margin-top: 10px;">Multimodal Feed</div>
-<div class="btn-group" id="vision-controls">
-  <button id="btn-toggle-cam" type="button" class="control-btn" style="background: #334155; font-size: 0.78rem;">Camera</button>
-  <button id="btn-toggle-screen" type="button" class="control-btn" style="background: #334155; font-size: 0.78rem;">Screen</button>
-</div>
-<video id="vision-preview" autoplay playsinline muted style="width: 100%; max-height: 140px; object-fit: cover; display: none; margin-top: 8px; border-radius: 6px; border: 1px solid #334155; background: #000;"></video>
-<canvas id="vision-canvas" style="display: none;"></canvas>
-</div>
+  <!-- Video stream preview & controls -->
+  <div style="font-size: 0.72rem; color: #64748b; text-transform: uppercase; font-weight: 700; margin-top: 10px;">Multimodal Feed</div>
+  <div class="btn-group" id="vision-controls">
+    <button id="btn-toggle-cam" type="button" class="control-btn" style="background: #334155; font-size: 0.78rem;">Camera</button>
+    <button id="btn-toggle-screen" type="button" class="control-btn" style="background: #334155; font-size: 0.78rem;">Screen</button>
+  </div>
+  <video id="vision-preview" autoplay playsinline muted style="width: 100%; max-height: 140px; object-fit: cover; display: none; margin-top: 8px; border-radius: 6px; border: 1px solid #334155; background: #000;"></video>
+  <canvas id="vision-canvas" style="display: none;"></canvas>
 
   <div class="sidebar-help">
     <strong>Controls:</strong><br>
@@ -172,7 +171,7 @@
   <div id="transcript-container">
     <div class="msg-bubble assistant">
       <span class="msg-time">System</span>
-      Session ready. Click "Listen" or tap Spacebar to open the microphone.
+      Session ready. Click "Mic On" or tap Spacebar to open the microphone.
     </div>
   </div>
 </div>
@@ -189,7 +188,9 @@ let isSessionActive = false;
 let isSpeakingToMic = false;
 let silenceTimer = null;
 const SILENCE_THRESHOLD_RMS = 0.020;  // Threshold separating voice from noise floor
-const SILENCE_DURATION_MS = 900;       // Conversational pause duration before turn commit
+const SILENCE_DURATION_MS = 1400;      // Relaxed conversational pause before turn commit
+const MIN_UTTERANCE_MS = 500;         // Throat-clear suppression
+const BARGE_IN_TRIGGER_MS = 120;      // Cutoff sensitivity
 
 // Audio playback queue state
 let audioQueue = [];
@@ -197,7 +198,7 @@ let isPlayingChunk = false;
 let currentAssistantBubble = null;
 let currentAssistantTextSpan = null;
 
-//Video state handling
+// Video state handling
 let activeVideoStream = null;
 let currentSource = null;
 
@@ -243,7 +244,6 @@ async function toggleStream(sourceType) {
     videoElem.srcObject = activeVideoStream;
     videoElem.style.display = 'block';
 
-    // Handle user stopping screen share via native browser bar
     activeVideoStream.getVideoTracks()[0].onended = () => {
       stopVideoStream();
     };
@@ -259,7 +259,6 @@ btnScreen.onclick = () => toggleStream('screen');
 function captureCurrentFrameBase64() {
   if (!activeVideoStream || videoElem.readyState < 2) return null;
 
-  // Downsample to max width 640 while maintaining aspect ratio to limit payload size
   const scale = Math.min(1, 640 / (videoElem.videoWidth || 640));
   canvasElem.width = Math.round((videoElem.videoWidth || 640) * scale);
   canvasElem.height = Math.round((videoElem.videoHeight || 480) * scale);
@@ -267,7 +266,6 @@ function captureCurrentFrameBase64() {
   const ctx = canvasElem.getContext('2d');
   ctx.drawImage(videoElem, 0, 0, canvasElem.width, canvasElem.height);
 
-  // 0.65 JPEG compression produces clean frames generally under 35-50 KB
   const dataUrl = canvasElem.toDataURL('image/jpeg', 0.65);
   return dataUrl.split(',')[1];
 }
@@ -318,8 +316,8 @@ function cutAudioOutput() {
     try {
       currentSourceNode.stop();
       currentSourceNode.disconnect();
-      currentSourceNode = null;
     } catch (e) {}
+    currentSourceNode = null;
   }
 }
 
@@ -380,23 +378,8 @@ function playNextChunk() {
   }
 }
 
-// State tracking variables (ensure declared in outer scope)
 let turnSpeechMs = 0;
 let bargeInSpeechMs = 0;
-const MIN_UTTERANCE_MS = 500;       // Throat-clear suppression
-const BARGE_IN_TRIGGER_MS = 180;    // Duration before cutting assistant playback
-
-function stopAssistantAudio() {
-  isPlayingChunk = false;
-  if (typeof audioQueue !== "undefined") audioQueue.length = 0;
-  if (typeof currentSource !== "undefined" && currentSource) {
-    try {
-      currentSource.stop();
-      currentSource.disconnect();
-    } catch (_) {}
-    currentSource = null;
-  }
-}
 
 async function ensureAudioPipeline() {
   await ensureAudioContext();
@@ -413,7 +396,7 @@ async function ensureAudioPipeline() {
   });
 
   const micSource = audioCtx.createMediaStreamSource(mediaStream);
-  processorNode = audioCtx.createScriptProcessor(4096, 1, 1);
+  processorNode = audioCtx.createScriptProcessor(2048, 1, 1);
   micSource.connect(processorNode);
   
   const silentGain = audioCtx.createGain();
@@ -424,7 +407,6 @@ async function ensureAudioPipeline() {
   processorNode.onaudioprocess = (e) => {
     const vu = document.getElementById("vu-bar");
     
-    // Discard frames only if uninitialized, muted, or socket offline
     if (!isSessionActive || !ws || ws.readyState !== WebSocket.OPEN) {
       if (vu) vu.style.width = "0%";
       return;
@@ -436,7 +418,6 @@ async function ensureAudioPipeline() {
     const rms = Math.sqrt(sum / inputData.length);
     if (vu) vu.style.width = Math.min(100, Math.round(rms * 500)) + "%";
 
-    // Frame duration: 4096 samples / 24000 Hz ~= 170.6 ms
     const frameMs = (inputData.length / audioCtx.sampleRate) * 1000;
 
     // --- BARGE-IN INTERRUPTION ---
@@ -444,7 +425,7 @@ async function ensureAudioPipeline() {
       if (rms > SILENCE_THRESHOLD_RMS) {
         bargeInSpeechMs += frameMs;
         if (bargeInSpeechMs >= BARGE_IN_TRIGGER_MS) {
-          stopAssistantAudio();
+          cutAudioOutput();
           bargeInSpeechMs = 0;
           ws.send(JSON.stringify({ type: "interrupt" }));
           updateStatus("Interrupted", "standby");
@@ -452,7 +433,7 @@ async function ensureAudioPipeline() {
       } else {
         bargeInSpeechMs = 0;
       }
-      return; // Suppress transmitting audio buffers until playback halts
+      return;
     }
 
     // Convert to PCM16
@@ -480,16 +461,14 @@ async function ensureAudioPipeline() {
       ws.send(pcm16.buffer);
 
     } else if (isSpeakingToMic) {
-      // Natural trailing decay
       ws.send(pcm16.buffer);
 
-if (!silenceTimer) {
+      if (!silenceTimer) {
         silenceTimer = setTimeout(() => {
           isSpeakingToMic = false;
           silenceTimer = null;
           if (vu) vu.style.width = "0%";
 
-          // Filter out sub-threshold bursts (throat clears / coughs)
           if (turnSpeechMs < MIN_UTTERANCE_MS) {
             updateStatus("Ignored Noise", "standby");
             ws.send(JSON.stringify({ type: "abort_turn" }));
@@ -498,7 +477,7 @@ if (!silenceTimer) {
             const frameBase64 = captureCurrentFrameBase64();
             ws.send(JSON.stringify({
               type: "commit_turn",
-              image: frameBase64 // null if neither camera nor screen feed is active
+              image: frameBase64
             }));
           }
 
@@ -550,10 +529,10 @@ function ensureSocket(callback) {
     isSpeakingToMic = false;
     updateStatus("Muted", "");
     const btn = document.getElementById("sessionBtn");
-	if (btn) {
-  btn.textContent = "Mic On (Space)";
-  btn.classList.remove("is-recording");
-}
+    if (btn) {
+      btn.textContent = "Mic On (Space)";
+      btn.classList.remove("is-recording");
+    }
   };
 }
 
