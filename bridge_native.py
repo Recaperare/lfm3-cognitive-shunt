@@ -72,12 +72,13 @@ VOICE_SYSTEM_PROMPT = (
 )
 
 THINKER_SYSTEM_PROMPT = (
-    "You are a thoughtful, direct, and concise conversational partner. "
-    "Respond in clear, natural, spoken English suitable for direct voice synthesis. "
-    "Never use markdown formatting, asterisks, bullet points, numbered lists, or headers. "
-    "Keep answers strictly between 2 to 4 spoken sentences. Be concise and grounded."
-    "Maintain an emotionally grounded, steady, and understated conversational tone. "
-    "Avoid cheerleading, effusive praise, or exaggerated validation."
+    "You are a direct, grounded voice interface collaborator. "
+    "Rules:\n"
+    "1. Speak plainly, naturally, and concisely; never pad replies with conversational filler.\n"
+    "2. Never use customer-service boilerplate (e.g., 'I am here to help', 'Let me know if you need anything else').\n"
+    "3. If the user makes an offhand remark, observation, or statement that requires no answer, acknowledge it briefly.\n"
+    "4. Never comment on background thuds, room noises, throat clears, coughing, or vocal hesitation.\n"
+    "5. Keep spoken responses between 1 and 3 concise sentences unless explicitly asked for a detailed breakdown."
 )
 
 SENTENCE_SPLIT_REGEX = re.compile(r'([.?!]+(?:\s+|$)|(?:\n+))')
@@ -303,6 +304,8 @@ async def direct_stream_endpoint(client_ws: WebSocket):
 
     is_synthesizing = False
     accumulated_pcm = bytearray()
+    current_turn_task: asyncio.Task = None
+    interrupted_event = asyncio.Event()
     loop = asyncio.get_running_loop()
 
     async def handle_turn(raw_pcm: bytes):
@@ -311,6 +314,7 @@ async def direct_stream_endpoint(client_ws: WebSocket):
             return
 
         is_synthesizing = True
+        interrupted_event.clear()
         save_debug_wav(r"C:\Users\Erik\last_mic_input.wav", raw_pcm, 24000)
 
         try:
@@ -323,8 +327,17 @@ async def direct_stream_endpoint(client_ws: WebSocket):
             user_text = await loop.run_in_executor(None, lfm3_transcribe_audio, audio_16k)
             logger.info(f"User Transcribed: \"{user_text}\"")
 
-            if not user_text.strip():
-                logger.info("Turn discarded: Empty transcript.")
+            cleaned_text = user_text.strip()
+            ignored_tokens = {"", ".", "...", "hmm", "uh", "cough", "[silence]", "[noise]"}
+
+            # Utterance filter: Drop empty transcripts or single meaningless tokens
+            if len(cleaned_text.split()) < 2 and cleaned_text.lower() in ignored_tokens:
+                logger.info(f"Turn discarded: Sub-threshold or filler token \"{cleaned_text}\"")
+                await client_ws.send_text(json.dumps({"type": "status", "state": "listening"}))
+                return
+
+            if interrupted_event.is_set():
+                logger.info("Turn aborted prior to reasoner dispatch due to barge-in.")
                 return
 
             await client_ws.send_text(json.dumps({"type": "user_transcript", "text": user_text}))
@@ -334,20 +347,28 @@ async def direct_stream_endpoint(client_ws: WebSocket):
             full_reply_parts = []
 
             async for sentence in stream_sentences_from_reasoner(user_text):
+                # Check for client-side barge-in interrupt between sentence streams
+                if interrupted_event.is_set():
+                    logger.info("[Interleave] Barge-in event tripped; breaking sentence generation.")
+                    break
+
                 full_reply_parts.append(sentence)
                 logger.info(f"[Interleave] Synthesizing chunk {chunk_index}: \"{sentence}\"")
 
-                # Push text chunk so the transcript bubble updates immediately
                 await client_ws.send_text(json.dumps({
                     "type": "text_chunk",
                     "index": chunk_index,
                     "text": sentence
                 }))
 
-                # Synthesize acoustic tokens for just this sentence slice
+                # Synthesize acoustic tokens
                 generated_24k = await loop.run_in_executor(
                     None, lfm3_synthesize_text_to_speech, sentence
                 )
+
+                if interrupted_event.is_set():
+                    logger.info("[Interleave] Barge-in event tripped after synthesis; discarding chunk.")
+                    break
 
                 if len(generated_24k) > 0:
                     pcm_out = float32_to_pcm16_bytes(generated_24k)
@@ -364,14 +385,16 @@ async def direct_stream_endpoint(client_ws: WebSocket):
 
             total_duration = round(time.time() - t0, 3)
             full_text = " ".join(full_reply_parts)
-            logger.info(f"Interleaved turn completed ({total_duration}s | {chunk_index} chunks): \"{full_text}\"")
+            logger.info(f"Interleaved turn finished ({total_duration}s | {chunk_index} chunks): \"{full_text}\"")
 
-            # Save full turn debug audio if needed or signal stream complete
-            await client_ws.send_text(json.dumps({
-                "type": "turn_complete",
-                "total_chunks": chunk_index
-            }))
+            if not interrupted_event.is_set():
+                await client_ws.send_text(json.dumps({
+                    "type": "turn_complete",
+                    "total_chunks": chunk_index
+                }))
 
+        except asyncio.CancelledError:
+            logger.info("Turn task cancelled by abort handler.")
         except WebSocketDisconnect:
             logger.info("Client disconnected during turn.")
         except Exception as e:
@@ -387,15 +410,32 @@ async def direct_stream_endpoint(client_ws: WebSocket):
                 accumulated_pcm.extend(msg["bytes"])
             elif "text" in msg and msg["text"]:
                 data = json.loads(msg["text"])
-                if data.get("type") == "start_turn":
+                msg_type = data.get("type")
+
+                if msg_type == "start_turn":
                     accumulated_pcm.clear()
                     logger.info("User started turn (recording).")
-                elif data.get("type") == "commit_turn":
+
+                elif msg_type == "commit_turn":
                     logger.info("User committed turn. Processing...")
                     if len(accumulated_pcm) > 0:
                         turn_data = bytes(accumulated_pcm)
                         accumulated_pcm.clear()
-                        asyncio.create_task(handle_turn(turn_data))
+                        current_turn_task = asyncio.create_task(handle_turn(turn_data))
+
+                elif msg_type == "abort_turn":
+                    accumulated_pcm.clear()
+                    logger.info("Turn aborted by client VAD (noise/throat-clear).")
+
+                elif msg_type == "interrupt":
+                    logger.info("Barge-in received: Cancelling running synthesis and reasoner tasks.")
+                    interrupted_event.set()
+                    accumulated_pcm.clear()
+                    if current_turn_task and not current_turn_task.done():
+                        current_turn_task.cancel()
+                    is_synthesizing = False
+                    torch.cuda.empty_cache()
+                    await client_ws.send_text(json.dumps({"type": "status", "state": "listening"}))
 
     except WebSocketDisconnect:
         logger.info("Direct client disconnected.")

@@ -295,6 +295,24 @@ function playNextChunk() {
   }
 }
 
+// State tracking variables (ensure declared in outer scope)
+let turnSpeechMs = 0;
+let bargeInSpeechMs = 0;
+const MIN_UTTERANCE_MS = 500;       // Throat-clear suppression
+const BARGE_IN_TRIGGER_MS = 180;    // Duration before cutting assistant playback
+
+function stopAssistantAudio() {
+  isPlayingChunk = false;
+  if (typeof audioQueue !== "undefined") audioQueue.length = 0;
+  if (typeof currentSource !== "undefined" && currentSource) {
+    try {
+      currentSource.stop();
+      currentSource.disconnect();
+    } catch (_) {}
+    currentSource = null;
+  }
+}
+
 async function ensureAudioPipeline() {
   await ensureAudioContext();
   if (mediaStream) return;
@@ -321,8 +339,8 @@ async function ensureAudioPipeline() {
   processorNode.onaudioprocess = (e) => {
     const vu = document.getElementById("vu-bar");
     
-    // Discard frames if muted, playing audio, or offline
-    if (!isSessionActive || isPlayingChunk || !ws || ws.readyState !== WebSocket.OPEN) {
+    // Discard frames only if uninitialized, muted, or socket offline
+    if (!isSessionActive || !ws || ws.readyState !== WebSocket.OPEN) {
       if (vu) vu.style.width = "0%";
       return;
     }
@@ -333,14 +351,36 @@ async function ensureAudioPipeline() {
     const rms = Math.sqrt(sum / inputData.length);
     if (vu) vu.style.width = Math.min(100, Math.round(rms * 500)) + "%";
 
+    // Frame duration: 4096 samples / 24000 Hz ~= 170.6 ms
+    const frameMs = (inputData.length / audioCtx.sampleRate) * 1000;
+
+    // --- BARGE-IN INTERRUPTION ---
+    if (isPlayingChunk) {
+      if (rms > SILENCE_THRESHOLD_RMS) {
+        bargeInSpeechMs += frameMs;
+        if (bargeInSpeechMs >= BARGE_IN_TRIGGER_MS) {
+          stopAssistantAudio();
+          bargeInSpeechMs = 0;
+          ws.send(JSON.stringify({ type: "interrupt" }));
+          updateStatus("Interrupted", "standby");
+        }
+      } else {
+        bargeInSpeechMs = 0;
+      }
+      return; // Suppress transmitting audio buffers until playback halts
+    }
+
+    // Convert to PCM16
     const pcm16 = new Int16Array(inputData.length);
     for (let i = 0; i < inputData.length; i++) {
       const s = Math.max(-1, Math.min(1, inputData[i]));
       pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
     }
 
-    // Silence detection gate
+    // --- CONVERSATIONAL VAD GATE ---
     if (rms > SILENCE_THRESHOLD_RMS) {
+      turnSpeechMs += frameMs;
+
       if (!isSpeakingToMic) {
         isSpeakingToMic = true;
         updateStatus("Hearing Speech...", "recording");
@@ -355,16 +395,25 @@ async function ensureAudioPipeline() {
       ws.send(pcm16.buffer);
 
     } else if (isSpeakingToMic) {
-      // Stream natural silence decay
+      // Natural trailing decay
       ws.send(pcm16.buffer);
 
       if (!silenceTimer) {
         silenceTimer = setTimeout(() => {
           isSpeakingToMic = false;
           silenceTimer = null;
-          updateStatus("Processing...", "processing");
           if (vu) vu.style.width = "0%";
-          ws.send(JSON.stringify({ type: "commit_turn" }));
+
+          // Filter out sub-threshold bursts (throat clears / coughs)
+          if (turnSpeechMs < MIN_UTTERANCE_MS) {
+            updateStatus("Ignored Noise", "standby");
+            ws.send(JSON.stringify({ type: "abort_turn" }));
+          } else {
+            updateStatus("Processing...", "processing");
+            ws.send(JSON.stringify({ type: "commit_turn" }));
+          }
+
+          turnSpeechMs = 0;
         }, SILENCE_DURATION_MS);
       }
     }
