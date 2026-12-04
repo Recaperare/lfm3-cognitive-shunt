@@ -51,3 +51,12 @@ Prerequisites & Quickstart:
 1. Run run_qwn_reasoner.bat to start llama-server.exe on port 8083.
 2. Run run_console.bat to launch bridge_native.py on port 8082.
 3. Open http://localhost:8082 in Thorium, Chrome, or any Chromium browser.
+
+## Release v1.4: Full-Duplex Ergonomics & Barge-In
+
+The `v1.4` milestone addresses conversational friction, false triggers, and lockout during spoken interactions:
+
+* **Conversational Barge-In:** Keeps client-side audio analysis active during assistant playback. Speaking for $>180\text{ ms}$ immediately halts browser audio playback, flushes the client FIFO queue, and dispatches an `{"type": "interrupt"}` WebSocket frame to cancel in-flight `llama-server` generation and LFM3 synthesis tasks.
+* **Sub-Threshold Noise Suppression:** Rejects utterances under $500\text{ ms}$ via client-side `abort_turn` events, dropping short throat-clearing, coughs, and ambient mic bumps before invoking backend transcription.
+* **Semantic Filler Filter:** Catches and silently drops single-token transcriptions (`"hmm"`, `"..."`, `"[silence]"`) in `bridge_native.py`, keeping the loop in a listening state without triggering empty reasoner queries.
+* **System Persona Guardrails:** Calibrated the reasoner prompt to eliminate sycophantic customer-service boilerplate and unwarranted comments on ambient room noise.
