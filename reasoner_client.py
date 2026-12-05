@@ -262,6 +262,40 @@ class ReasonerClient:
         except Exception as exc:
             return {"reachable": False, "error": str(exc)}
 
+    @staticmethod
+    def _build_carry_forward_messages(
+        messages: List[Dict[str, str]],
+        scratchpad: str,
+    ) -> List[Dict[str, str]]:
+        """
+        Shallow-copy messages and attach the capped scratchpad at the tail of the
+        latest user turn so llama-server keeps ~99% KV-cache prefix reuse while
+        the direct completion pass actually uses the deliberation.
+        """
+        if not scratchpad or not messages:
+            return list(messages)
+
+        cleaned = scratchpad
+        if len(cleaned) > 80 and not cleaned[-1].isspace() and cleaned[-1] not in ".!?":
+            last_space = cleaned.rfind(" ")
+            if last_space > len(cleaned) - 30:
+                cleaned = cleaned[:last_space].rstrip()
+
+        fallback = list(messages)
+        last = fallback[-1]
+        note_block = (
+            "[Working notes for your spoken reply—use the key takeaways naturally "
+            f"without referencing or repeating these notes:]\n{cleaned}"
+        )
+        if last.get("role") == "user":
+            fallback[-1] = {
+                "role": "user",
+                "content": f"{last['content']}\n\n{note_block}",
+            }
+        else:
+            fallback.append({"role": "user", "content": note_block})
+        return fallback
+
     async def _stream_once(
         self,
         messages: List[Dict[str, str]],
@@ -367,7 +401,7 @@ class ReasonerClient:
             return
 
         if capped:
-            yield ("capped", StreamEvent(kind="thought", text="\n[Deliberation capped — answering directly]"))
+            yield ("capped", StreamEvent(kind="thought", text="\n[Deliberation cap reached — synthesizing reply from notes]"))
             return
 
         for ev_kind, ev_text in demuxer.flush():
@@ -392,6 +426,7 @@ class ReasonerClient:
 
         _, mode_cfg = self.get_mode(mode_name)
         was_capped = False
+        captured_thought: List[str] = []
 
         async for tag, ev in self._stream_once(
             messages=messages,
@@ -404,14 +439,24 @@ class ReasonerClient:
                 was_capped = True
                 yield ev
                 break
+            if ev.kind == "thought" and ev.text:
+                captured_thought.append(ev.text)
             yield ev
 
-        # Bridge-enforced fallback: reuse KV prefix cache with enable_thinking=False for instant spoken answer
+        # Bridge-enforced fallback: preserve KV prefix cache while carrying capped notes forward
         if was_capped:
-            logger.info("Deliberation capped at %d chars in '%s' mode; completing directly.", mode_cfg.max_thought_chars, mode_name)
+            scratchpad = "".join(captured_thought).strip()
+            fallback_messages = self._build_carry_forward_messages(messages, scratchpad)
+            logger.info(
+                "Deliberation capped at %d chars in '%s' mode; synthesizing reply with %d chars of carried notes.",
+                mode_cfg.max_thought_chars,
+                mode_name,
+                len(scratchpad),
+            )
+            fallback_max_tokens = min(mode_cfg.max_tokens, 768)
             async for _, ev in self._stream_once(
-                messages=messages,
-                max_tokens=512,
+                messages=fallback_messages,
+                max_tokens=fallback_max_tokens,
                 enable_thinking=False,
                 reasoning_budget=0,
                 max_thought_chars=0,
