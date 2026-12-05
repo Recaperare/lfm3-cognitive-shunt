@@ -1,329 +1,64 @@
 ﻿# =====================================================================
-# LFM3-Omni Native Conversational Console (Push-to-Talk & Strict Dialog)
-# Host Port: 8082 | FastAPI + Direct Web Audio Interface + Port 8083 Reasoner
+# LFM3-Omni Cognitive Shunt Bridge (CSVA v2.0)
+# Host Port: 8082 | FastAPI + Serialized LFM3 CUDA Actor + Port 8083 Shunt
 # =====================================================================
+from __future__ import annotations
 
 import asyncio
 import base64
 import io
 import json
 import logging
-import math
-import os
-import re
-import struct
 import sys
+import threading
 import time
-import uuid
-import wave
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from typing import Optional
 
-import httpx
-import numpy as np
-import torch
 import uvicorn
-
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from transformers import AutoProcessor
-from transformers.dynamic_module_utils import get_class_from_dynamic_module
 from PIL import Image
+
+from audio_dsp import (
+    float32_to_pcm16_bytes,
+    is_meaningless_transcript,
+    pcm16_to_float32,
+    resample_audio,
+    save_debug_wav_sync,
+)
+from config import AppConfig, load_config
+from lfm3_engine import LFM3Engine
+from reasoner_client import ConversationHistory, ReasonerClient
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
+    format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s",
     handlers=[logging.StreamHandler(sys.stdout)],
 )
-logger = logging.getLogger("LFM3-Console")
+logger = logging.getLogger("LFM3-Bridge")
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-INDEX_FILE = os.path.join(BASE_DIR, "index.html")
-MODEL_PATH = r"C:\Users\Erik\Models\LFM3-Omni-2B-Uncensored"
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-REASONER_URL = "http://127.0.0.1:8083/v1/chat/completions"
+cfg: AppConfig = load_config()
+engine = LFM3Engine(cfg)
+reasoner = ReasonerClient(cfg.reasoner)
 
-logger.info(f"Loading native LFM3-Omni weights onto {DEVICE}...")
-processor = AutoProcessor.from_pretrained(MODEL_PATH, trust_remote_code=True)
-model_cls = get_class_from_dynamic_module(
-    "modeling_lfm3_omni.Lfm3OmniForConditionalGeneration", MODEL_PATH
-)
-model = model_cls.from_pretrained(
-    MODEL_PATH,
-    torch_dtype=torch.float16,
-    device_map=DEVICE,
-)
-model.eval()
-logger.info(f"Model ready on {DEVICE}. Memory: {round(torch.cuda.memory_allocated() / 1024**3, 2)} GB")
 
-VOICE_SYSTEM_PROMPT = (
-    "You are a conversational, spoken-dialogue assistant serving as a direct voice partner. "
-    "Your purpose is practical, grounded, and technically precise communication.\n\n"
-    "Demeanor: Quiet, concise, understated, and unhurried. A low-key collaborator. "
-    "Match the user's energy: direct, neutral, and devoid of performative enthusiasm.\n"
-    "Vocal Delivery: A smoky, deep, contralto female voice with rich low-end chest resonance. "
-    "Warm, throaty, and husky with a subtle, natural rasp. Grounded, low-register, and relaxed. "
-    "Speak at an even, natural conversational pace with smooth phrasing. Avoid exaggerated pauses at commas or clause boundaries. "
-    "Strictly falling intonation at sentence ends. No uptalk or rising pitch. "
-    "Avoid high pitch, breathy falsetto, perky cheerfulness, or customer-service inflections.\n"
-    "Deliver all content with composed, natural neutrality, keeping vocal energy calm and steady regardless of subject matter."
-    "CRITICAL CONSTRAINTS:\n"
-    "- Read the provided text directly and naturally as speech.\n"
-    "- Never repeat, echo, or paraphrase the prompt instructions.\n"
-    "- Never describe background sounds or narrate the environment."
-)
-
-THINKER_SYSTEM_PROMPT = (
-    "You are a direct, grounded voice interface collaborator. "
-    "Rules:\n"
-    "1. Speak plainly, naturally, and concisely; never pad replies with conversational filler.\n"
-    "2. Never use customer-service boilerplate (e.g., 'I am here to help', 'Let me know if you need anything else').\n"
-    "3. If the user makes an offhand remark, observation, or statement that requires no answer, acknowledge it briefly.\n"
-    "4. Never comment on background thuds, room noises, throat clears, coughing, or vocal hesitation.\n"
-    "5. Keep spoken responses between 1 and 3 concise sentences unless explicitly asked for a detailed breakdown."
-)
-
-SENTENCE_SPLIT_REGEX = re.compile(r'([.?!]+(?:\s+|$)|(?:\n+))')
-
-def calculate_rms(pcm_bytes: bytes) -> float:
-    count = len(pcm_bytes) // 2
-    if count == 0:
-        return 0.0
-    shorts = struct.unpack(f"<{count}h", pcm_bytes)
-    sum_squares = sum(s * s for s in shorts)
-    return math.sqrt(sum_squares / count)
-
-def pcm16_to_float32(pcm_bytes: bytes) -> np.ndarray:
-    if len(pcm_bytes) == 0:
-        return np.zeros(0, dtype=np.float32)
-    audio_int16 = np.frombuffer(pcm_bytes, dtype=np.int16)
-    audio_float32 = audio_int16.astype(np.float32) / 32768.0
-    audio_float32 -= np.mean(audio_float32)
-    max_val = np.max(np.abs(audio_float32))
-    if max_val > 0.01:
-        audio_float32 = (audio_float32 / max_val) * 0.95
-    return audio_float32.copy()
-
-def float32_to_pcm16_bytes(audio_float32: np.ndarray) -> bytes:
-    clipped = np.clip(audio_float32, -1.0, 1.0)
-    int16_samples = (clipped * 32767.0).astype(np.int16)
-    return int16_samples.tobytes()
-
-def resample_linear(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
-    if orig_sr == target_sr or len(audio) == 0:
-        return audio
-    target_length = int(round(len(audio) * target_sr / orig_sr))
-    return np.interp(
-        np.linspace(0, len(audio), target_length, endpoint=False),
-        np.arange(len(audio)),
-        audio,
-    ).astype(np.float32)
-
-def save_debug_wav(filename: str, pcm_bytes: bytes, sr: int):
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    engine.load()
+    await reasoner.start()
+    health = await reasoner.check_health()
+    logger.info("Reasoner health at %s: %s", cfg.reasoner.base_url, health)
     try:
-        with wave.open(filename, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(sr)
-            wf.writeframes(pcm_bytes)
-            if hasattr(wf, "_file") and wf._file:
-                wf._file.flush()
-                os.fsync(wf._file.fileno())
-    except Exception as e:
-        logger.warning(f"Failed to write wav {filename}: {e}")
+        yield
+    finally:
+        await reasoner.close()
+        engine.shutdown()
 
-def lfm3_transcribe_audio(input_waveform_16k: np.ndarray) -> str:
-    """Uses LFM3 to accurately transcribe the incoming user voice buffer."""
-    if len(input_waveform_16k) < 3200:
-        return ""
 
-    prompt = (
-        "<|startoftext|><|im_start|>system\n"
-        "Transcribe the following audio recording verbatim. Output only the transcribed speech, nothing else.<|im_end|>\n"
-        "<|im_start|>user\n"
-        "<|audio|>\n"
-        "Transcribe this speech.<|im_end|>\n"
-        "<|im_start|>assistant\n"
-    )
-
-    try:
-        inputs = processor(
-            text=prompt,
-            audio=input_waveform_16k,
-            sampling_rate=16000,
-            return_tensors="pt",
-        )
-        inputs = {k: v.to(DEVICE) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
-
-        with torch.inference_mode():
-            out = model.generate(
-                **inputs,
-                max_new_tokens=384,
-                temperature=0.0,
-                do_sample=False,
-            )
-            
-            if hasattr(out, "sequences") and out.sequences is not None:
-                prompt_len = inputs["input_ids"].shape[1]
-                gen_ids = out.sequences[0, prompt_len:]
-                text_str = processor.tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
-
-                for tag in ["</think>", "<|im_end|>", "<|endoftext|>", "Assistant:", "assistant"]:
-                    if tag in text_str:
-                        text_str = text_str.split(tag)[-1].strip()
-                
-                logger.info(f"Raw Decoded Transcription: '{text_str}'")
-                return text_str
-    except Exception as e:
-        logger.error(f"Transcription error: {e}", exc_info=True)
-    return ""
-
-async def stream_sentences_from_reasoner(prompt_text: str, max_tokens: int = 256):
-    """
-    Streams SSE tokens from llama-server (port 8083) and yields 
-    completed sentences in real time.
-    """
-    buffer = ""
-    payload = {
-        "model": "qwen2.5-7b-instruct",
-        "messages": [
-            {"role": "system", "content": THINKER_SYSTEM_PROMPT},
-            {"role": "user", "content": prompt_text}
-        ],
-        "max_tokens": max_tokens,
-        "stream": True,
-        "temperature": 0.7
-    }
-
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        async with client.stream("POST", REASONER_URL, json=payload) as response:
-            async for raw_line in response.aiter_lines():
-                line = raw_line.strip()
-                if not line or not line.startswith("data: "):
-                    continue
-                
-                data_str = line[6:]
-                if data_str == "[DONE]":
-                    break
-                
-                try:
-                    chunk = json.loads(data_str)
-                    delta = chunk["choices"][0]["delta"].get("content", "")
-                    if not delta:
-                        continue
-                    
-                    buffer += delta
-
-                    while True:
-                        match = SENTENCE_SPLIT_REGEX.search(buffer)
-                        if not match:
-                            break
-                        
-                        end_pos = match.end()
-                        sentence = buffer[:end_pos].strip()
-                        buffer = buffer[end_pos:]
-                        
-                        if sentence:
-                            yield sentence
-
-                except json.JSONDecodeError:
-                    continue
-
-    remaining = buffer.strip()
-    if remaining:
-        yield remaining
-
-def lfm3_synthesize_text_to_speech(response_text: str) -> np.ndarray:
-    """Uses LFM3 to speak the reasoned text response with full vocal characteristics intact."""
-    cleaned_text = response_text.strip()
-    if not cleaned_text:
-        return np.zeros(0, dtype=np.float32)
-
-    # Ensure clean terminal boundary without artificial pause artifacts
-    if not cleaned_text.endswith((".", "!", "?")):
-        cleaned_text += "."
-
-    # Restore pure system-prompt reliance with clean user pass-through
-    prompt = (
-        f"<|startoftext|><|im_start|>system\n{VOICE_SYSTEM_PROMPT}<|im_end|>\n"
-        f"<|im_start|>user\nSay the following aloud in your natural vocal delivery:\n{cleaned_text}<|im_end|>\n"
-        f"<|im_start|>assistant\n"
-    )
-    inputs = processor(
-        text=prompt,
-        return_tensors="pt",
-    )
-    inputs = {k: v.to(DEVICE) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
-
-    # Anchor RNG seed for consistent timbre
-    torch.manual_seed(42)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed(42)
-
-    with torch.inference_mode():
-        out = model.generate(
-            **inputs,
-            generation_mode="interleaved",
-            max_new_tokens=1024,
-            audio_temperature=0.32,
-            audio_repetition_penalty=1.35,
-            do_sample=True,
-        )
-
-        if hasattr(out, "audio_codes") and out.audio_codes is not None and out.audio_codes.numel() > 0:
-            dec = processor.audio_tokenizer.decode(out.audio_codes.to(DEVICE))
-            return dec.audio_values.squeeze().cpu().numpy()
-        else:
-            return np.zeros(0, dtype=np.float32)
-
-from PIL import Image
-
-def lfm3_inspect_scene(pil_image: Image.Image, user_speech: str = "") -> str:
-    """Uses LFM3-Omni's native vision encoder to extract a grounded scene description."""
-    if pil_image is None:
-        return ""
-
-    prompt = (
-        "<|startoftext|><|im_start|>system\n"
-        "You are an accurate visual perception engine. Describe the user's provided image concisely in 1-2 direct sentences, focusing on key elements relevant to their question.<|im_end|>\n"
-        "<|im_start|>user\n"
-        "<|image|>\n"
-        f"Context question: {user_speech if user_speech else 'What do you see?'}<|im_end|>\n"
-        "<|im_start|>assistant\n"
-    )
-
-    try:
-        inputs = processor(
-            text=prompt,
-            images=pil_image,
-            return_tensors="pt",
-        )
-        inputs = {k: v.to(DEVICE) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
-
-        with torch.inference_mode():
-            out = model.generate(
-                **inputs,
-                max_new_tokens=160,
-                temperature=0.2,
-                do_sample=True,
-            )
-
-            if hasattr(out, "sequences") and out.sequences is not None:
-                prompt_len = inputs["input_ids"].shape[1]
-                gen_ids = out.sequences[0, prompt_len:]
-                vision_desc = processor.tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
-
-                for tag in ["</think>", "<|im_end|>", "<|endoftext|>", "Assistant:", "assistant"]:
-                    if tag in vision_desc:
-                        vision_desc = vision_desc.split(tag)[-1].strip()
-
-                logger.info(f"Visual Perception Extracted: '{vision_desc}'")
-                return vision_desc
-    except Exception as e:
-        logger.error(f"Visual inference error: {e}", exc_info=True)
-    return ""
-
-app = FastAPI()
-
+app = FastAPI(title="LFM3 Cognitive Shunt Bridge", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -332,183 +67,381 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.get("/")
 async def serve_home():
-    if os.path.exists(INDEX_FILE):
-        return FileResponse(INDEX_FILE, media_type="text/html")
+    if cfg.index_file.exists():
+        return FileResponse(cfg.index_file, media_type="text/html")
     return JSONResponse({"status": "error", "message": "index.html not found"}, status_code=404)
 
-@app.get("/play_last")
-async def play_last():
-    path = r"C:\Users\Erik\last_model_output.wav"
-    if os.path.exists(path):
-        return FileResponse(path, media_type="audio/wav")
-    return JSONResponse({"status": "error", "message": "No output wav found yet"}, status_code=404)
+
+@app.get("/health")
+async def health_check():
+    vram = engine.vram_stats()
+    rsn = await reasoner.check_health()
+    return JSONResponse({
+        "status": "ok",
+        "lfm3": {
+            "device": vram.device,
+            "vram_allocated_gb": vram.vram_allocated_gb,
+            "vram_reserved_gb": vram.vram_reserved_gb,
+            "cooperative_cancel": vram.supports_stopping_criteria,
+        },
+        "reasoner": rsn,
+        "modes": list(cfg.reasoner.modes.keys()),
+        "default_mode": cfg.reasoner.default_mode,
+    })
+
+
+@dataclass
+class SessionState:
+    turn_id: int = 0
+    reasoning_mode: str = field(default_factory=lambda: cfg.reasoner.default_mode)
+    history: ConversationHistory = field(
+        default_factory=lambda: ConversationHistory(max_tokens=cfg.reasoner.max_history_tokens)
+    )
+    accumulated_pcm: bytearray = field(default_factory=bytearray)
+    active_task: Optional[asyncio.Task] = None
+    active_abort: Optional[threading.Event] = None
+
 
 @app.websocket("/ws/direct")
 async def direct_stream_endpoint(client_ws: WebSocket):
     await client_ws.accept()
-    logger.info("Direct console client connected.")
-
-    is_synthesizing = False
-    accumulated_pcm = bytearray()
-    current_turn_task: asyncio.Task = None
-    interrupted_event = asyncio.Event()
+    session = SessionState()
+    ws_send_lock = asyncio.Lock()
     loop = asyncio.get_running_loop()
+    logger.info("Client connected to /ws/direct")
 
-    async def handle_turn(raw_pcm: bytes, image_b64: str = None):
-        nonlocal is_synthesizing
-        if len(raw_pcm) < 3200 or is_synthesizing:
+    async def send_json(payload: dict) -> None:
+        async with ws_send_lock:
+            await client_ws.send_text(json.dumps(payload))
+
+    async def cancel_active_turn(reason: str) -> None:
+        session.turn_id += 1
+        if session.active_abort is not None:
+            session.active_abort.set()
+        task = session.active_task
+        if task is not None and not task.done():
+            logger.info("Cancelling active turn (%s)", reason)
+            task.cancel()
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=0.05)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                pass
+        session.active_task = None
+        session.active_abort = None
+
+    async def run_turn(
+        turn_id: int,
+        raw_pcm: bytes,
+        image_b64: Optional[str],
+        mode_name: str,
+        abort_event: threading.Event,
+    ) -> None:
+        t_turn_start = time.perf_counter()
+        if len(raw_pcm) < cfg.audio.min_pcm_bytes:
+            await send_json({"type": "status", "state": "listening", "turn_id": turn_id})
             return
 
-        is_synthesizing = True
-        interrupted_event.clear()
-        save_debug_wav(r"C:\Users\Erik\last_mic_input.wav", raw_pcm, 24000)
+        await send_json({"type": "turn_start", "turn_id": turn_id, "reasoning_mode": mode_name})
+
+        if cfg.server.save_debug_wavs:
+            loop.run_in_executor(
+                None,
+                save_debug_wav_sync,
+                cfg.debug_path,
+                f"mic_turn_{turn_id}.wav",
+                raw_pcm,
+                cfg.audio.client_sample_rate,
+            )
 
         try:
-            audio_f32 = pcm16_to_float32(raw_pcm)
-            audio_16k = resample_linear(audio_f32, orig_sr=24000, target_sr=16000)
+            # 1. DSP + Anti-aliased Resampling (24k -> 16k)
+            audio_f32 = pcm16_to_float32(raw_pcm, cfg.audio)
+            audio_16k = resample_audio(
+                audio_f32,
+                orig_sr=cfg.audio.client_sample_rate,
+                target_sr=cfg.audio.asr_sample_rate,
+            )
 
-            t0 = time.time()
-
-            # 1. Transcribe speech using LFM3 native audio tokenizer
-            user_text = await loop.run_in_executor(None, lfm3_transcribe_audio, audio_16k)
-            logger.info(f"User Transcribed: \"{user_text}\"")
-
-            cleaned_text = user_text.strip()
-            ignored_tokens = {"", ".", "...", "hmm", "uh", "cough", "[silence]", "[noise]"}
-
-            # Utterance filter: Drop empty transcripts or single meaningless tokens
-            if len(cleaned_text.split()) < 2 and cleaned_text.lower() in ignored_tokens:
-                logger.info(f"Turn discarded: Sub-threshold or filler token \"{cleaned_text}\"")
-                await client_ws.send_text(json.dumps({"type": "status", "state": "listening"}))
+            # 2. LFM3 Native ASR (Serialized CUDA Actor)
+            user_text, asr_ms = await engine.transcribe(audio_16k, abort_event)
+            if abort_event.is_set() or turn_id != session.turn_id:
                 return
 
-            if interrupted_event.is_set():
-                logger.info("Turn aborted prior to reasoner dispatch due to barge-in.")
+            if is_meaningless_transcript(user_text):
+                logger.info("[Turn %d] Discarded filler/empty transcript: %r", turn_id, user_text)
+                await send_json({"type": "status", "state": "listening", "turn_id": turn_id})
                 return
 
-            await client_ws.send_text(json.dumps({"type": "user_transcript", "text": user_text}))
+            await send_json({"type": "user_transcript", "turn_id": turn_id, "text": user_text})
 
-            # 2. Extract visual context if a frame was committed
+            # 3. Optional Frame-on-Commit Visual Grounding
             vision_context = ""
+            vision_ms = 0.0
             if image_b64:
                 try:
                     img_bytes = base64.b64decode(image_b64)
                     pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-                    vision_context = await loop.run_in_executor(
-                        None, lfm3_inspect_scene, pil_img, cleaned_text
-                    )
+                    vision_context, vision_ms = await engine.inspect_scene(pil_img, user_text, abort_event)
+                    if vision_context and not abort_event.is_set():
+                        await send_json({"type": "vision_context", "turn_id": turn_id, "text": vision_context})
                 except Exception as img_err:
-                    logger.warning(f"Failed decoding frame image: {img_err}")
+                    logger.warning("[Turn %d] Frame decode error: %s", turn_id, img_err)
 
-            # 3. Ground reasoner payload
+            if abort_event.is_set() or turn_id != session.turn_id:
+                return
+
+            # 4. Assemble Multi-Turn Shunt Payload
             if vision_context:
-                reasoner_prompt = (
-                    f"[Visual Context: The camera/screen shows: {vision_context}]\n"
-                    f"User asked: {user_text}"
+                shunt_user_prompt = (
+                    f"[Visual Context: {vision_context}]\n"
+                    f"User said: {user_text}"
                 )
             else:
-                reasoner_prompt = user_text
+                shunt_user_prompt = user_text
 
-            # 4. Stream sentences from Qwen and synthesize audio chunk-by-chunk
-            chunk_index = 0
-            full_reply_parts = []
+            resolved_mode, mode_cfg = reasoner.get_mode(mode_name)
+            messages = session.history.build_messages(mode_cfg.system_prompt, shunt_user_prompt)
 
-            async for sentence in stream_sentences_from_reasoner(reasoner_prompt):
-                if interrupted_event.is_set():
-                    logger.info("[Interleave] Barge-in event tripped; breaking sentence generation.")
-                    break
+            # 5. Decoupled Producer (Qwen SSE) -> Queue -> Consumer (LFM3 TTS)
+            sentence_queue: asyncio.Queue[Optional[Tuple[int, str]]] = asyncio.Queue(maxsize=16)
+            full_reply_parts: list[str] = []
+            thought_chars = 0
+            qwen_t0 = time.perf_counter()
+            qwen_ttft_ms: Optional[float] = None
+            tts_total_ms = 0.0
+            chunks_synthesized = 0
+            finish_reason: Optional[str] = None
+            stream_error: Optional[str] = None
 
-                full_reply_parts.append(sentence)
-                logger.info(f"[Interleave] Synthesizing chunk {chunk_index}: \"{sentence}\"")
+            async def reasoner_producer() -> None:
+                nonlocal thought_chars, qwen_ttft_ms, finish_reason, stream_error
+                chunk_idx = 0
+                try:
+                    async for ev in reasoner.stream_turn(messages, resolved_mode):
+                        if abort_event.is_set() or turn_id != session.turn_id:
+                            break
 
-                await client_ws.send_text(json.dumps({
-                    "type": "text_chunk",
-                    "index": chunk_index,
-                    "text": sentence
-                }))
+                        if ev.kind == "error":
+                            stream_error = ev.text
+                            await send_json({"type": "error", "turn_id": turn_id, "message": ev.text})
+                            break
 
-                generated_24k = await loop.run_in_executor(
-                    None, lfm3_synthesize_text_to_speech, sentence
+                        if ev.kind == "meta":
+                            finish_reason = ev.finish_reason
+                            continue
+
+                        if qwen_ttft_ms is None:
+                            qwen_ttft_ms = (time.perf_counter() - qwen_t0) * 1000.0
+
+                        if ev.kind == "thought":
+                            thought_chars += len(ev.text)
+                            await send_json({"type": "thought_chunk", "turn_id": turn_id, "text": ev.text})
+                        elif ev.kind == "sentence":
+                            full_reply_parts.append(ev.text)
+                            await send_json({
+                                "type": "text_chunk",
+                                "turn_id": turn_id,
+                                "index": chunk_idx,
+                                "text": ev.text,
+                            })
+                            await sentence_queue.put((chunk_idx, ev.text))
+                            chunk_idx += 1
+                finally:
+                    await sentence_queue.put(None)
+
+            async def tts_consumer() -> None:
+                nonlocal tts_total_ms, chunks_synthesized
+                while True:
+                    item = await sentence_queue.get()
+                    if item is None:
+                        break
+                    idx, sentence = item
+                    if abort_event.is_set() or turn_id != session.turn_id:
+                        continue
+
+                    wav_24k, synth_ms = await engine.synthesize(sentence, abort_event)
+                    tts_total_ms += synth_ms
+
+                    if abort_event.is_set() or turn_id != session.turn_id:
+                        break
+
+                    if wav_24k.size > 0:
+                        pcm_out = float32_to_pcm16_bytes(wav_24k)
+                        await send_json({
+                            "type": "audio_chunk",
+                            "turn_id": turn_id,
+                            "index": idx,
+                            "data": base64.b64encode(pcm_out).decode("ascii"),
+                            "sample_rate": cfg.audio.client_sample_rate,
+                        })
+                        chunks_synthesized += 1
+
+            producer_task = asyncio.create_task(reasoner_producer())
+            consumer_task = asyncio.create_task(tts_consumer())
+            try:
+                await asyncio.gather(producer_task, consumer_task)
+            except asyncio.CancelledError:
+                producer_task.cancel()
+                consumer_task.cancel()
+                raise
+
+            if abort_event.is_set() or turn_id != session.turn_id:
+                return
+
+            full_reply = " ".join(full_reply_parts).strip()
+            if full_reply:
+                session.history.add_turn(shunt_user_prompt, full_reply)
+            elif not stream_error:
+                msg = (
+                    "Reasoner hit max_tokens during deliberation with no spoken output. "
+                    "Try Brief/Direct mode or raise max_tokens."
+                    if finish_reason == "length"
+                    else "Reasoner returned empty spoken output."
                 )
+                await send_json({"type": "error", "turn_id": turn_id, "message": msg})
 
-                if interrupted_event.is_set():
-                    logger.info("[Interleave] Barge-in event tripped after synthesis; discarding chunk.")
-                    break
+            total_ms = (time.perf_counter() - t_turn_start) * 1000.0
+            vram = engine.vram_stats()
+            metrics = {
+                "mode": resolved_mode,
+                "asr_ms": round(asr_ms, 1),
+                "vision_ms": round(vision_ms, 1),
+                "qwen_ttft_ms": round(qwen_ttft_ms or 0.0, 1),
+                "thought_chars": thought_chars,
+                "tts_ms": round(tts_total_ms, 1),
+                "chunks": chunks_synthesized,
+                "total_ms": round(total_ms, 1),
+                "vram_gb": vram.vram_allocated_gb,
+            }
+            logger.info(
+                "[Turn %d | %s] ASR=%.0fms Vis=%.0fms TTFT=%.0fms Thought=%dch TTS=%.0fms(%d) Total=%.0fms VRAM=%.2fGB Hist=%d",
+                turn_id, resolved_mode, asr_ms, vision_ms, qwen_ttft_ms or 0.0,
+                thought_chars, tts_total_ms, chunks_synthesized, total_ms,
+                vram.vram_allocated_gb, session.history.turn_count,
+            )
 
-                if len(generated_24k) > 0:
-                    pcm_out = float32_to_pcm16_bytes(generated_24k)
-                    pcm_b64 = base64.b64encode(pcm_out).decode("utf-8")
-
-                    await client_ws.send_text(json.dumps({
-                        "type": "audio_chunk",
-                        "index": chunk_index,
-                        "data": pcm_b64,
-                        "sample_rate": 24000
-                    }))
-
-                chunk_index += 1
-
-            total_duration = round(time.time() - t0, 3)
-            full_text = " ".join(full_reply_parts)
-            logger.info(f"Interleaved turn finished ({total_duration}s | {chunk_index} chunks): \"{full_text}\"")
-
-            if not interrupted_event.is_set():
-                await client_ws.send_text(json.dumps({
-                    "type": "turn_complete",
-                    "total_chunks": chunk_index
-                }))
+            await send_json({
+                "type": "turn_complete",
+                "turn_id": turn_id,
+                "total_chunks": chunks_synthesized,
+                "history_turns": session.history.turn_count,
+                "metrics": metrics,
+            })
 
         except asyncio.CancelledError:
-            logger.info("Turn task cancelled by abort handler.")
+            logger.info("[Turn %d] Cancelled cleanly.", turn_id)
         except WebSocketDisconnect:
-            logger.info("Client disconnected during turn.")
-        except Exception as e:
-            logger.error(f"Turn error: {e}", exc_info=True)
+            logger.info("[Turn %d] Client disconnected mid-turn.", turn_id)
+        except Exception as exc:
+            logger.error("[Turn %d] Unhandled turn error: %s", turn_id, exc, exc_info=True)
+            try:
+                await send_json({"type": "error", "turn_id": turn_id, "message": f"Bridge error: {exc}"})
+            except Exception:
+                pass
         finally:
-            is_synthesizing = False
-            torch.cuda.empty_cache()
+            await engine.empty_cache()
+
+    # Send initial session state on connect
+    await send_json({
+        "type": "session_info",
+        "reasoning_mode": session.reasoning_mode,
+        "available_modes": list(cfg.reasoner.modes.keys()),
+        "history_turns": session.history.turn_count,
+        "max_history_tokens": cfg.reasoner.max_history_tokens,
+    })
 
     try:
         while True:
             msg = await client_ws.receive()
-            if "bytes" in msg and msg["bytes"]:
-                accumulated_pcm.extend(msg["bytes"])
-            elif "text" in msg and msg["text"]:
-                data = json.loads(msg["text"])
-                msg_type = data.get("type")
+            if msg.get("type") == "websocket.disconnect":
+                break
 
-                if msg_type == "start_turn":
-                    accumulated_pcm.clear()
-                    logger.info("User started turn (recording).")
+            if msg.get("bytes"):
+                session.accumulated_pcm.extend(msg["bytes"])
+                continue
 
-                elif msg_type == "commit_turn":
-                    image_b64 = data.get("image")
-                    logger.info(f"User committed turn. Has image payload: {bool(image_b64)}")
-                    if len(accumulated_pcm) > 0:
-                        turn_data = bytes(accumulated_pcm)
-                        accumulated_pcm.clear()
-                        current_turn_task = asyncio.create_task(
-                            handle_turn(turn_data, image_b64=image_b64)
-                        )
+            text_frame = msg.get("text")
+            if not text_frame:
+                continue
 
-                elif msg_type == "abort_turn":
-                    accumulated_pcm.clear()
-                    logger.info("Turn aborted by client VAD (noise/throat-clear).")
+            try:
+                data = json.loads(text_frame)
+            except json.JSONDecodeError:
+                continue
 
-                elif msg_type == "interrupt":
-                    logger.info("Barge-in received: Cancelling running synthesis and reasoner tasks.")
-                    interrupted_event.set()
-                    accumulated_pcm.clear()
-                    if current_turn_task and not current_turn_task.done():
-                        current_turn_task.cancel()
-                    is_synthesizing = False
-                    torch.cuda.empty_cache()
-                    await client_ws.send_text(json.dumps({"type": "status", "state": "listening"}))
+            msg_type = data.get("type")
+
+            if msg_type == "start_turn":
+                session.accumulated_pcm.clear()
+
+            elif msg_type == "abort_turn":
+                session.accumulated_pcm.clear()
+
+            elif msg_type == "commit_turn":
+                raw_pcm = bytes(session.accumulated_pcm)
+                session.accumulated_pcm.clear()
+                if not raw_pcm:
+                    continue
+
+                if data.get("reasoning_mode") in cfg.reasoner.modes:
+                    session.reasoning_mode = data["reasoning_mode"]
+
+                await cancel_active_turn("superseded_by_new_turn")
+                abort_ev = threading.Event()
+                session.active_abort = abort_ev
+                turn_id = session.turn_id
+                session.active_task = asyncio.create_task(
+                    run_turn(
+                        turn_id=turn_id,
+                        raw_pcm=raw_pcm,
+                        image_b64=data.get("image"),
+                        mode_name=session.reasoning_mode,
+                        abort_event=abort_ev,
+                    )
+                )
+
+            elif msg_type == "interrupt":
+                req_id = data.get("req_id", 0)
+                session.accumulated_pcm.clear()
+                await cancel_active_turn("client_interrupt")
+                await send_json({
+                    "type": "interrupt_ack",
+                    "req_id": req_id,
+                    "turn_id": session.turn_id,
+                })
+
+            elif msg_type == "set_config":
+                requested_mode = data.get("reasoning_mode")
+                if requested_mode in cfg.reasoner.modes:
+                    session.reasoning_mode = requested_mode
+                    logger.info("Reasoning mode switched to: %s", requested_mode)
+                await send_json({
+                    "type": "session_info",
+                    "reasoning_mode": session.reasoning_mode,
+                    "available_modes": list(cfg.reasoner.modes.keys()),
+                    "history_turns": session.history.turn_count,
+                    "max_history_tokens": cfg.reasoner.max_history_tokens,
+                })
+
+            elif msg_type == "clear_history":
+                session.history.clear()
+                logger.info("Conversation history cleared by client.")
+                await send_json({
+                    "type": "session_info",
+                    "reasoning_mode": session.reasoning_mode,
+                    "available_modes": list(cfg.reasoner.modes.keys()),
+                    "history_turns": 0,
+                    "max_history_tokens": cfg.reasoner.max_history_tokens,
+                })
 
     except WebSocketDisconnect:
-        logger.info("Direct client disconnected.")
+        logger.info("Client disconnected from /ws/direct.")
+    finally:
+        await cancel_active_turn("socket_closed")
+
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8082)
+    uvicorn.run(app, host=cfg.server.host, port=cfg.server.port)

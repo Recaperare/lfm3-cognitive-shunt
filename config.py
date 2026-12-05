@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict
+
+
+@dataclass(frozen=True)
+class ServerConfig:
+    host: str = "0.0.0.0"
+    port: int = 8082
+    save_debug_wavs: bool = False
+    debug_dir: str = "debug_audio"
+
+
+@dataclass(frozen=True)
+class Lfm3Config:
+    model_path: str = r"C:\Users\Erik\Models\LFM3-Omni-2B-Uncensored"
+    device: str = "cuda"
+    dtype: str = "float16"
+    audio_seed: int = 42
+    asr_max_new_tokens: int = 384
+    vision_max_new_tokens: int = 160
+    tts_max_new_tokens: int = 1024
+    audio_temperature: float = 0.32
+    audio_repetition_penalty: float = 1.35
+
+
+@dataclass(frozen=True)
+class ReasoningModeConfig:
+    max_tokens: int
+    enable_thinking: bool
+    system_prompt: str
+
+
+@dataclass(frozen=True)
+class ReasonerConfig:
+    base_url: str = "http://127.0.0.1:8083"
+    model_name: str = "qwen-9b-tools"
+    default_mode: str = "brief"
+    temperature: float = 0.7
+    timeout_seconds: float = 90.0
+    max_history_tokens: int = 2200
+    min_clause_chars: int = 14
+    modes: Dict[str, ReasoningModeConfig] = field(default_factory=dict)
+
+    @property
+    def completions_url(self) -> str:
+        return f"{self.base_url.rstrip('/')}/v1/chat/completions"
+
+    @property
+    def health_url(self) -> str:
+        return f"{self.base_url.rstrip('/')}/health"
+
+
+@dataclass(frozen=True)
+class AudioConfig:
+    client_sample_rate: int = 24000
+    asr_sample_rate: int = 16000
+    min_pcm_bytes: int = 3200
+    norm_noise_floor: float = 0.035
+    norm_max_gain: float = 6.0
+    norm_target_peak: float = 0.90
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    base_dir: Path
+    server: ServerConfig
+    lfm3: Lfm3Config
+    reasoner: ReasonerConfig
+    audio: AudioConfig
+    voice_system_prompt: str
+
+    @property
+    def index_file(self) -> Path:
+        return self.base_dir / "index.html"
+
+    @property
+    def debug_path(self) -> Path:
+        p = Path(self.server.debug_dir)
+        return p if p.is_absolute() else (self.base_dir / p)
+
+
+def load_config(config_path: str | Path | None = None) -> AppConfig:
+    base_dir = Path(__file__).resolve().parent
+    path = Path(config_path) if config_path else (base_dir / "config.toml")
+
+    raw = {}
+    if path.exists():
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+
+    srv_raw = raw.get("server", {})
+    lfm_raw = raw.get("lfm3", {})
+    rsn_raw = raw.get("reasoner", {})
+    aud_raw = raw.get("audio", {})
+    prm_raw = raw.get("prompts", {})
+
+    modes: Dict[str, ReasoningModeConfig] = {}
+    for name, m_cfg in rsn_raw.get("modes", {}).items():
+        modes[name] = ReasoningModeConfig(
+            max_tokens=int(m_cfg.get("max_tokens", 1536)),
+            enable_thinking=bool(m_cfg.get("enable_thinking", True)),
+            system_prompt=str(m_cfg.get("system_prompt", "")).strip(),
+        )
+
+    if not modes:
+        modes["brief"] = ReasoningModeConfig(
+            max_tokens=1536,
+            enable_thinking=True,
+            system_prompt="You are a concise spoken voice assistant. Keep thinking under 50 words.",
+        )
+
+    # Allow env var overrides for quick A/B testing without editing config.toml
+    model_path = os.environ.get("LFM3_MODEL_PATH", lfm_raw.get("model_path", Lfm3Config.model_path))
+    reasoner_url = os.environ.get("REASONER_BASE_URL", rsn_raw.get("base_url", ReasonerConfig.base_url))
+
+    return AppConfig(
+        base_dir=base_dir,
+        server=ServerConfig(
+            host=str(srv_raw.get("host", ServerConfig.host)),
+            port=int(srv_raw.get("port", ServerConfig.port)),
+            save_debug_wavs=bool(srv_raw.get("save_debug_wavs", ServerConfig.save_debug_wavs)),
+            debug_dir=str(srv_raw.get("debug_dir", ServerConfig.debug_dir)),
+        ),
+        lfm3=Lfm3Config(
+            model_path=str(model_path),
+            device=str(lfm_raw.get("device", Lfm3Config.device)),
+            dtype=str(lfm_raw.get("dtype", Lfm3Config.dtype)),
+            audio_seed=int(lfm_raw.get("audio_seed", Lfm3Config.audio_seed)),
+            asr_max_new_tokens=int(lfm_raw.get("asr_max_new_tokens", Lfm3Config.asr_max_new_tokens)),
+            vision_max_new_tokens=int(lfm_raw.get("vision_max_new_tokens", Lfm3Config.vision_max_new_tokens)),
+            tts_max_new_tokens=int(lfm_raw.get("tts_max_new_tokens", Lfm3Config.tts_max_new_tokens)),
+            audio_temperature=float(lfm_raw.get("audio_temperature", Lfm3Config.audio_temperature)),
+            audio_repetition_penalty=float(lfm_raw.get("audio_repetition_penalty", Lfm3Config.audio_repetition_penalty)),
+        ),
+        reasoner=ReasonerConfig(
+            base_url=str(reasoner_url),
+            model_name=str(rsn_raw.get("model_name", ReasonerConfig.model_name)),
+            default_mode=str(rsn_raw.get("default_mode", ReasonerConfig.default_mode)),
+            temperature=float(rsn_raw.get("temperature", ReasonerConfig.temperature)),
+            timeout_seconds=float(rsn_raw.get("timeout_seconds", ReasonerConfig.timeout_seconds)),
+            max_history_tokens=int(rsn_raw.get("max_history_tokens", ReasonerConfig.max_history_tokens)),
+            min_clause_chars=int(rsn_raw.get("min_clause_chars", ReasonerConfig.min_clause_chars)),
+            modes=modes,
+        ),
+        audio=AudioConfig(
+            client_sample_rate=int(aud_raw.get("client_sample_rate", AudioConfig.client_sample_rate)),
+            asr_sample_rate=int(aud_raw.get("asr_sample_rate", AudioConfig.asr_sample_rate)),
+            min_pcm_bytes=int(aud_raw.get("min_pcm_bytes", AudioConfig.min_pcm_bytes)),
+            norm_noise_floor=float(aud_raw.get("norm_noise_floor", AudioConfig.norm_noise_floor)),
+            norm_max_gain=float(aud_raw.get("norm_max_gain", AudioConfig.norm_max_gain)),
+            norm_target_peak=float(aud_raw.get("norm_target_peak", AudioConfig.norm_target_peak)),
+        ),
+        voice_system_prompt=str(prm_raw.get("voice_system", "")).strip(),
+    )
