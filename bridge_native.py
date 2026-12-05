@@ -16,12 +16,12 @@ import warnings
 warnings.filterwarnings("ignore", category=FutureWarning)
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Optional, Tuple
 
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from PIL import Image
 
 from audio_dsp import (
@@ -34,7 +34,6 @@ from audio_dsp import (
 from config import AppConfig, load_config
 from lfm3_engine import LFM3Engine
 from reasoner_client import ConversationHistory, ReasonerClient
-from fastapi.responses import FileResponse, JSONResponse, Response
 
 logging.basicConfig(
     level=logging.INFO,
@@ -77,9 +76,11 @@ async def serve_home():
         return FileResponse(cfg.index_file, media_type="text/html")
     return JSONResponse({"status": "error", "message": "index.html not found"}, status_code=404)
 
+
 @app.get("/favicon.ico")
 async def favicon():
     return Response(status_code=204)
+
 
 @app.get("/health")
 async def health_check():
@@ -433,6 +434,8 @@ async def direct_stream_endpoint(client_ws: WebSocket):
                 })
 
             elif msg_type == "clear_history":
+                session.accumulated_pcm.clear()
+                await cancel_active_turn("clear_history")
                 session.history.clear()
                 logger.info("Conversation history cleared by client.")
                 await send_json({
@@ -441,6 +444,7 @@ async def direct_stream_endpoint(client_ws: WebSocket):
                     "available_modes": list(cfg.reasoner.modes.keys()),
                     "history_turns": 0,
                     "max_history_tokens": cfg.reasoner.max_history_tokens,
+                    "cleared": True,
                 })
 
     except WebSocketDisconnect:
