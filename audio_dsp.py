@@ -90,6 +90,7 @@ def sanitize_for_tts(text: str) -> str:
     cleaned = cleaned.replace("…", " ").replace("...", " ")
     cleaned = re.sub(r"[*_`#]+", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = cleaned.rstrip(",;:—- ")
     if not cleaned:
         return ""
     if not cleaned.endswith((".", "!", "?")):

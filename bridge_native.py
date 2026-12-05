@@ -12,6 +12,8 @@ import logging
 import sys
 import threading
 import time
+import warnings
+warnings.filterwarnings("ignore", category=FutureWarning)
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Optional
@@ -32,6 +34,7 @@ from audio_dsp import (
 from config import AppConfig, load_config
 from lfm3_engine import LFM3Engine
 from reasoner_client import ConversationHistory, ReasonerClient
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 logging.basicConfig(
     level=logging.INFO,
@@ -74,6 +77,9 @@ async def serve_home():
         return FileResponse(cfg.index_file, media_type="text/html")
     return JSONResponse({"status": "error", "message": "index.html not found"}, status_code=404)
 
+@app.get("/favicon.ico")
+async def favicon():
+    return Response(status_code=204)
 
 @app.get("/health")
 async def health_check():

@@ -11,7 +11,7 @@ dtype = "float16"
 audio_seed = 42
 asr_max_new_tokens = 384
 vision_max_new_tokens = 160
-tts_max_new_tokens = 1024
+tts_max_new_tokens = 1536
 audio_temperature = 0.32
 audio_repetition_penalty = 1.35
 
@@ -19,46 +19,47 @@ audio_repetition_penalty = 1.35
 base_url = "http://127.0.0.1:8083"
 model_name = "qwen-9b-tools"
 default_mode = "brief"          # "direct" | "brief" | "deep"
-temperature = 0.7
+temperature = 0.8
+presence_penalty = 0.35
 timeout_seconds = 90.0
-max_history_tokens = 2200       # Keeps rolling turns safely inside -c 4096
-min_clause_chars = 14           # Prevents 1-word micro-chunks mid-stream
+max_history_tokens = 2200
+min_clause_chars = 12
+first_clause_split_chars = 24   # Fast first spoken clause (~1.0-1.4s TTFA)
+clause_split_chars = 65         # Natural breath-group chunks for follow-on clauses
 
 [reasoner.modes.direct]
-max_tokens = 384
+max_tokens = 1024
 enable_thinking = false
-system_prompt = """You are a fast, direct spoken voice partner.
-Rules:
-1. Reply immediately without internal deliberation or thinking tags.
-2. Speak naturally and concisely in 1 to 2 short sentences.
-3. Ground answers in any provided visual context and prior conversation.
-4. Never output markdown, asterisks, bullet points, or customer-service pleasantries."""
+reasoning_budget = 0
+max_thought_chars = 0
+system_prompt = """You are a natural, grounded spoken collaborator chatting live over voice.
+Talk like a real person in plain spoken English—keep replies to 2 or 3 natural sentences unless the user asks for detail.
+Never use markdown, bullet lists, or code formatting.
+Engage with what the user says and finish your thought cleanly without tacking on assistant prompts like 'How can I help?' or 'What would you like to work on next?'."""
 
 [reasoner.modes.brief]
 max_tokens = 1536
 enable_thinking = true
-system_prompt = """You are a fast, grounded spoken voice partner.
-Keep internal thinking strictly under 50 words.
-Rules:
-1. Speak naturally and concisely in 1 to 2 short sentences.
-2. Ground answers in any provided visual context and prior conversation.
-3. Never output markdown, asterisks, bullet points, or customer-service pleasantries."""
+reasoning_budget = 140
+max_thought_chars = 520         # Bridge-enforced hard cap (~2s max deliberation)
+system_prompt = """You are a natural, grounded spoken collaborator chatting live over voice.
+Talk like a real person in plain spoken English—keep replies to 2 or 3 natural sentences unless the user asks for detail.
+Never use markdown, bullet lists, or code formatting.
+Engage directly with what the user says and finish your thought cleanly without tacking on assistant prompts like 'How can I help?' or 'What specific part should we focus on?'."""
 
 [reasoner.modes.deep]
 max_tokens = 2560
 enable_thinking = true
-system_prompt = """You are a sharp, technically precise spoken voice collaborator.
-Think through complex questions carefully before answering.
-Rules:
-1. Deliver your final spoken answer in 2 to 4 clear, natural conversational sentences.
-2. Ground answers in any provided visual context and prior conversation.
-3. Never output markdown, asterisks, bullet points, code fences, or filler pleasantries."""
+reasoning_budget = 900
+max_thought_chars = 3600        # Bridge-enforced safety cap (~12-14s max deliberation)
+system_prompt = """You are a sharp, thoughtful technical collaborator chatting live over voice.
+Deliver your spoken response in natural, clear conversational English—no markdown, bullet lists, or code fences.
+Share your reasoning and conclusions cleanly without tacking on generic 'What would you like to do next?' prompts at the end."""
 
 [audio]
 client_sample_rate = 24000
 asr_sample_rate = 16000
 min_pcm_bytes = 3200
-# Peak normalization guard: avoids boosting quiet room tone 95x into hallucinations
 norm_noise_floor = 0.035
 norm_max_gain = 6.0
 norm_target_peak = 0.90

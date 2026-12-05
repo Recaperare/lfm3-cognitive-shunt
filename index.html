@@ -16,8 +16,8 @@
   }
 
   #sidebar {
-    width: 215px;
-    min-width: 215px;
+    width: 220px;
+    min-width: 220px;
     background: #161922;
     border-right: 1px solid #262a36;
     display: flex;
@@ -104,9 +104,10 @@
   }
 
   .vu-container {
+    position: relative;
     background: #0b0d13;
     border-radius: 4px;
-    height: 8px;
+    height: 10px;
     overflow: hidden;
   }
   .vu-bar {
@@ -114,6 +115,24 @@
     height: 100%;
     background: #10b981;
     transition: width 0.05s linear;
+  }
+  .vu-threshold-mark {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #f59e0b;
+    pointer-events: none;
+  }
+  .slider-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .slider-row input[type="range"] {
+    width: 100%;
+    accent-color: #38bdf8;
+    cursor: pointer;
   }
   .meta-line {
     font-size: 0.72rem;
@@ -226,8 +245,18 @@
     <button id="muteBtn" class="control-btn">Mic Off</button>
   </div>
 
-  <div class="section-label">Mic Activity</div>
-  <div class="vu-container"><div id="vu-bar" class="vu-bar"></div></div>
+  <div class="section-label">Mic Activity & Gate</div>
+  <div class="vu-container">
+    <div id="vu-bar" class="vu-bar"></div>
+    <div id="vu-threshold-mark" class="vu-threshold-mark"></div>
+  </div>
+  <div class="slider-row">
+    <div class="meta-line">
+      <span>VAD Gate:</span>
+      <strong id="vad-val">0.028</strong>
+    </div>
+    <input id="vadSlider" type="range" min="0.010" max="0.080" step="0.002" value="0.028">
+  </div>
 
   <div class="section-label">Barge-In Mode</div>
   <div class="seg-group two-col" id="bargein-selector">
@@ -260,7 +289,8 @@
   <div class="sidebar-help">
     <strong>Controls:</strong><br>
     • <strong>Space:</strong> Mic On / Off<br>
-    • <strong>Esc:</strong> Interrupt speech (or Mute if idle)
+    • <strong>Esc:</strong> Interrupt speech (or Mute if idle)<br>
+    • Yellow tick = VAD gate
   </div>
 </div>
 
@@ -274,12 +304,18 @@
 </div>
 
 <script>
-const SILENCE_THRESHOLD_RMS = 0.020;
-const SILENCE_DURATION_MS = 1400;
-const MIN_UTTERANCE_MS = 500;
-const BARGE_IN_TRIGGER_MS = 140;
+const SILENCE_DURATION_MS = 1000;      // Tighter pause before turn commit (was 1400ms)
+const MIN_UTTERANCE_MS = 480;          // Ignore short clicks/coughs
+const BARGE_IN_TRIGGER_MS = 350;       // Sustained speech required to interrupt (ignores clicks/creaks)
+const BARGE_IN_MULTIPLIER = 2.2;       // Voice barge-in requires clearly stronger signal than ambient VAD
+const BARGE_IN_MIN_RMS = 0.055;        // Hard floor for acoustic barge-in
 const MUTE_DEBOUNCE_MS = 350;
 const MAX_DOM_BUBBLES = 80;
+
+let vadThreshold = parseFloat(localStorage.getItem("lfm3_vad_threshold") || "0.028");
+if (Number.isNaN(vadThreshold) || vadThreshold < 0.010 || vadThreshold > 0.080) {
+  vadThreshold = 0.028;
+}
 
 let ws = null;
 let audioCtx = null;
@@ -323,6 +359,15 @@ const btnCam = document.getElementById("btn-toggle-cam");
 const btnScreen = document.getElementById("btn-toggle-screen");
 const videoElem = document.getElementById("vision-preview");
 const canvasElem = document.getElementById("vision-canvas");
+
+function syncVadUi() {
+  const slider = document.getElementById("vadSlider");
+  const label = document.getElementById("vad-val");
+  const mark = document.getElementById("vu-threshold-mark");
+  if (slider) slider.value = vadThreshold.toFixed(3);
+  if (label) label.textContent = vadThreshold.toFixed(3);
+  if (mark) mark.style.left = Math.min(98, Math.round(vadThreshold * 500)) + "%";
+}
 
 function nowTimeStr() {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -545,7 +590,6 @@ function cutAudioOutput() {
       oldGain.gain.linearRampToValueAtTime(0.0001, now + 0.012);
     } catch (_) {}
 
-    // Swap in a fresh GainNode immediately so the next turn is unblocked
     playbackGainNode = audioCtx.createGain();
     playbackGainNode.gain.value = 1.0;
     playbackGainNode.connect(audioCtx.destination);
@@ -678,7 +722,6 @@ async function ensureAudioPipeline() {
       return;
     }
 
-    // Ignore mechanical click/key transients across mic toggles
     if (Date.now() < muteDebounceUntil) {
       if (vu) vu.style.width = "0%";
       return;
@@ -692,9 +735,10 @@ async function ensureAudioPipeline() {
 
     const frameMs = (inputData.length / audioCtx.sampleRate) * 1000;
 
-    // While assistant is speaking or processing:
+    // Hardened Voice Barge-In: requires strong sustained speech (ignores clicks & chair creaks)
     if (isPlayingAudio || isBackendProcessing) {
-      if (bargeInMode === "voice" && rms > SILENCE_THRESHOLD_RMS) {
+      const bargeThreshold = Math.max(vadThreshold * BARGE_IN_MULTIPLIER, BARGE_IN_MIN_RMS);
+      if (bargeInMode === "voice" && rms > bargeThreshold) {
         bargeInSpeechMs += frameMs;
         if (bargeInSpeechMs >= BARGE_IN_TRIGGER_MS) {
           triggerInterrupt(true);
@@ -705,14 +749,13 @@ async function ensureAudioPipeline() {
       return;
     }
 
-    // Convert to PCM16
     const pcm16 = new Int16Array(inputData.length);
     for (let i = 0; i < inputData.length; i++) {
       const s = Math.max(-1, Math.min(1, inputData[i]));
       pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
     }
 
-    if (rms > SILENCE_THRESHOLD_RMS) {
+    if (rms > vadThreshold) {
       turnSpeechMs += frameMs;
       if (!isSpeakingToMic) {
         isSpeakingToMic = true;
@@ -789,7 +832,6 @@ function ensureSocket(callback) {
       return;
     }
 
-    // Fence out all stale frames emitted prior to our latest interrupt_ack
     if (awaitingInterruptAck) return;
     if (typeof msg.turn_id === "number" && msg.turn_id < minAcceptedTurnId) return;
 
@@ -886,6 +928,14 @@ async function toggleListeningSession() {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+  syncVadUi();
+
+  document.getElementById("vadSlider")?.addEventListener("input", (e) => {
+    vadThreshold = parseFloat(e.target.value);
+    localStorage.setItem("lfm3_vad_threshold", vadThreshold.toFixed(3));
+    syncVadUi();
+  });
+
   document.getElementById("sessionBtn")?.addEventListener("click", (e) => {
     e.preventDefault();
     toggleListeningSession();
@@ -901,7 +951,6 @@ window.addEventListener("DOMContentLoaded", () => {
     setSessionMute();
   });
 
-  // Barge-in mode selector
   document.querySelectorAll("#bargein-selector .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       bargeInMode = btn.dataset.bargein;
@@ -910,7 +959,6 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // 3-Way Reasoning mode selector
   document.querySelectorAll("#reasoning-selector .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       reasoningMode = btn.dataset.mode;
@@ -922,7 +970,6 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Clear conversation memory
   document.getElementById("clearHistoryBtn")?.addEventListener("click", () => {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "clear_history" }));

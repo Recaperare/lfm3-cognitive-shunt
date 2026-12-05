@@ -23,7 +23,7 @@ class Lfm3Config:
     audio_seed: int = 42
     asr_max_new_tokens: int = 384
     vision_max_new_tokens: int = 160
-    tts_max_new_tokens: int = 1024
+    tts_max_new_tokens: int = 1536
     audio_temperature: float = 0.32
     audio_repetition_penalty: float = 1.35
 
@@ -33,6 +33,8 @@ class ReasoningModeConfig:
     max_tokens: int
     enable_thinking: bool
     system_prompt: str
+    reasoning_budget: int = -1
+    max_thought_chars: int = -1
 
 
 @dataclass(frozen=True)
@@ -40,10 +42,13 @@ class ReasonerConfig:
     base_url: str = "http://127.0.0.1:8083"
     model_name: str = "qwen-9b-tools"
     default_mode: str = "brief"
-    temperature: float = 0.7
+    temperature: float = 0.8
+    presence_penalty: float = 0.35
     timeout_seconds: float = 90.0
     max_history_tokens: int = 2200
-    min_clause_chars: int = 14
+    min_clause_chars: int = 12
+    first_clause_split_chars: int = 24
+    clause_split_chars: int = 65
     modes: Dict[str, ReasoningModeConfig] = field(default_factory=dict)
 
     @property
@@ -105,16 +110,19 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
             max_tokens=int(m_cfg.get("max_tokens", 1536)),
             enable_thinking=bool(m_cfg.get("enable_thinking", True)),
             system_prompt=str(m_cfg.get("system_prompt", "")).strip(),
+            reasoning_budget=int(m_cfg.get("reasoning_budget", -1)),
+            max_thought_chars=int(m_cfg.get("max_thought_chars", -1)),
         )
 
     if not modes:
         modes["brief"] = ReasoningModeConfig(
             max_tokens=1536,
             enable_thinking=True,
-            system_prompt="You are a concise spoken voice assistant. Keep thinking under 50 words.",
+            system_prompt="You are a natural spoken voice collaborator.",
+            reasoning_budget=140,
+            max_thought_chars=520,
         )
 
-    # Allow env var overrides for quick A/B testing without editing config.toml
     model_path = os.environ.get("LFM3_MODEL_PATH", lfm_raw.get("model_path", Lfm3Config.model_path))
     reasoner_url = os.environ.get("REASONER_BASE_URL", rsn_raw.get("base_url", ReasonerConfig.base_url))
 
@@ -142,9 +150,12 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
             model_name=str(rsn_raw.get("model_name", ReasonerConfig.model_name)),
             default_mode=str(rsn_raw.get("default_mode", ReasonerConfig.default_mode)),
             temperature=float(rsn_raw.get("temperature", ReasonerConfig.temperature)),
+            presence_penalty=float(rsn_raw.get("presence_penalty", ReasonerConfig.presence_penalty)),
             timeout_seconds=float(rsn_raw.get("timeout_seconds", ReasonerConfig.timeout_seconds)),
             max_history_tokens=int(rsn_raw.get("max_history_tokens", ReasonerConfig.max_history_tokens)),
             min_clause_chars=int(rsn_raw.get("min_clause_chars", ReasonerConfig.min_clause_chars)),
+            first_clause_split_chars=int(rsn_raw.get("first_clause_split_chars", ReasonerConfig.first_clause_split_chars)),
+            clause_split_chars=int(rsn_raw.get("clause_split_chars", ReasonerConfig.clause_split_chars)),
             modes=modes,
         ),
         audio=AudioConfig(

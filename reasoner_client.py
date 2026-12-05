@@ -22,8 +22,8 @@ _ABBREVIATIONS = {
     "u.s", "u.k", "a.m", "p.m", "gen", "col", "lt", "sgt",
 }
 
-# Never matches end-of-buffer ($) during streaming — only real whitespace/newline boundaries
 _CANDIDATE_BOUNDARY_RE = re.compile(r'([.!?]+["\')\]]*\s+|\n+)')
+_CLAUSE_BOUNDARY_RE = re.compile(r'([,;:]\s+|\s+—\s+|\s+--\s+)')
 
 
 def _trailing_tag_prefix_len(text: str, tag: str) -> int:
@@ -35,10 +35,7 @@ def _trailing_tag_prefix_len(text: str, tag: str) -> int:
 
 
 class ThinkStreamDemuxer:
-    """
-    Tag-safe state machine that separates inline <think>...</think> blocks from
-    spoken content even when tags are split across SSE token boundaries.
-    """
+    """Separates inline <think>...</think> blocks from spoken content across SSE chunk boundaries."""
 
     def __init__(self) -> None:
         self.in_think = False
@@ -94,21 +91,25 @@ class ThinkStreamDemuxer:
 
 
 class StreamingSentenceSplitter:
-    """
-    Abbreviation- and number-safe clause splitter for live SSE token streams.
-    Protects decimals (3.14), versions (v1.5), initials (J. Smith), and titles (Dr.).
-    """
+    """Abbreviation- and number-safe clause splitter for low-latency live TTS."""
 
-    def __init__(self, min_chars: int = 14) -> None:
+    def __init__(
+        self,
+        min_chars: int = 12,
+        first_clause_chars: int = 24,
+        clause_chars: int = 65,
+    ) -> None:
         self.min_chars = min_chars
+        self.first_clause_chars = first_clause_chars
+        self.clause_chars = clause_chars
         self._buf = ""
+        self._emitted_count = 0
 
     @staticmethod
     def _is_false_period_boundary(prefix: str, punct: str) -> bool:
         if not punct.startswith("."):
             return False
         if punct.startswith(".."):
-            # Ellipsis mid-sentence ("Well... okay")
             return True
         stripped = prefix.rstrip()
         if not stripped:
@@ -119,47 +120,65 @@ class StreamingSentenceSplitter:
         if len(last_token) == 1 and last_token.isalpha():
             return True
         if last_token.isdigit():
-            # Protects numbered list prefixes ("1. First...")
             return True
         return False
+
+    def _active_clause_threshold(self) -> int:
+        return self.first_clause_chars if self._emitted_count == 0 else self.clause_chars
 
     def feed(self, text: str) -> List[str]:
         if not text:
             return []
         self._buf += text
-        sentences: List[str] = []
+        chunks: List[str] = []
         search_from = 0
 
         while True:
             match = _CANDIDATE_BOUNDARY_RE.search(self._buf, pos=search_from)
-            if not match:
-                break
+            if match:
+                token = match.group(1)
+                punct = token.strip()
+                prefix_before_punct = self._buf[:match.start()]
 
-            token = match.group(1)
-            punct = token.strip()
-            candidate_raw = self._buf[:match.end()]
-            prefix_before_punct = self._buf[:match.start()]
+                if "\n" not in token and self._is_false_period_boundary(prefix_before_punct, punct):
+                    search_from = match.end()
+                    continue
 
-            if "\n" not in token and self._is_false_period_boundary(prefix_before_punct, punct):
-                search_from = match.end()
+                sentence = self._buf[:match.end()].strip()
+                if len(sentence) < self.min_chars and "\n" not in token:
+                    search_from = match.end()
+                    continue
+
+                if sentence:
+                    chunks.append(sentence)
+                    self._emitted_count += 1
+                self._buf = self._buf[match.end():]
+                search_from = 0
                 continue
 
-            sentence = candidate_raw.strip()
-            if len(sentence) < self.min_chars and "\n" not in token:
-                search_from = match.end()
-                continue
+            threshold = self._active_clause_threshold()
+            if len(self._buf) >= threshold:
+                clause_match = _CLAUSE_BOUNDARY_RE.search(self._buf, pos=max(0, threshold - 10))
+                if clause_match:
+                    clause = self._buf[:clause_match.end()].strip()
+                    if len(clause) >= self.min_chars:
+                        chunks.append(clause)
+                        self._emitted_count += 1
+                        self._buf = self._buf[clause_match.end():]
+                        search_from = 0
+                        continue
 
-            if sentence:
-                sentences.append(sentence)
-            self._buf = self._buf[match.end():]
-            search_from = 0
+            break
 
-        return sentences
+        return chunks
 
     def flush(self) -> List[str]:
         tail = self._buf.strip()
         self._buf = ""
-        return [tail] if tail else []
+        if tail:
+            self._emitted_count += 1
+            return [tail]
+        return []
 
 
 class ConversationHistory:
@@ -243,36 +262,50 @@ class ReasonerClient:
         except Exception as exc:
             return {"reachable": False, "error": str(exc)}
 
-    async def stream_turn(
+    async def _stream_once(
         self,
         messages: List[Dict[str, str]],
-        mode_name: str,
-    ) -> AsyncGenerator[StreamEvent, None]:
-        if self._client is None:
-            raise RuntimeError("ReasonerClient not started")
-
-        _, mode_cfg = self.get_mode(mode_name)
+        max_tokens: int,
+        enable_thinking: bool,
+        reasoning_budget: int,
+        max_thought_chars: int,
+    ) -> AsyncGenerator[Tuple[str, StreamEvent], None]:
+        """
+        Internal single-pass SSE streamer.
+        Yields ("event", StreamEvent) or ("capped", StreamEvent) if deliberation hits max_thought_chars.
+        """
+        assert self._client is not None
         payload = {
             "model": self.cfg.model_name,
             "messages": messages,
-            "max_tokens": mode_cfg.max_tokens,
+            "max_tokens": max_tokens,
             "stream": True,
             "temperature": self.cfg.temperature,
+            "presence_penalty": self.cfg.presence_penalty,
             "cache_prompt": True,
             "chat_template_kwargs": {
-                "enable_thinking": mode_cfg.enable_thinking,
+                "enable_thinking": enable_thinking,
             },
         }
+        if reasoning_budget >= 0:
+            payload["reasoning_budget"] = reasoning_budget
 
         demuxer = ThinkStreamDemuxer()
-        splitter = StreamingSentenceSplitter(min_chars=self.cfg.min_clause_chars)
+        splitter = StreamingSentenceSplitter(
+            min_chars=self.cfg.min_clause_chars,
+            first_clause_chars=self.cfg.first_clause_split_chars,
+            clause_chars=self.cfg.clause_split_chars,
+        )
         finish_reason: str | None = None
+        thought_chars = 0
+        saw_content = False
+        capped = False
 
         try:
             async with self._client.stream("POST", self.cfg.completions_url, json=payload) as response:
                 if response.status_code != 200:
                     body = (await response.aread()).decode("utf-8", errors="replace")[:300]
-                    yield StreamEvent(kind="error", text=f"Reasoner HTTP {response.status_code}: {body}")
+                    yield ("event", StreamEvent(kind="error", text=f"Reasoner HTTP {response.status_code}: {body}"))
                     return
 
                 async for raw_line in response.aiter_lines():
@@ -299,40 +332,88 @@ class ReasonerClient:
 
                     delta = choice.get("delta", {})
 
-                    # Channel 1: Native llama-server separated reasoning field
                     reasoning_chunk = delta.get("reasoning_content") or delta.get("thinking")
                     if reasoning_chunk:
-                        yield StreamEvent(kind="thought", text=reasoning_chunk)
+                        thought_chars += len(reasoning_chunk)
+                        yield ("event", StreamEvent(kind="thought", text=reasoning_chunk))
+                        if not saw_content and max_thought_chars > 0 and thought_chars >= max_thought_chars:
+                            capped = True
+                            break
 
-                    # Channel 2: Content field (still demuxed for inline <think> tags)
                     content = delta.get("content")
                     if content:
                         for ev_kind, ev_text in demuxer.feed(content):
                             if ev_kind == "thought":
-                                yield StreamEvent(kind="thought", text=ev_text)
+                                thought_chars += len(ev_text)
+                                yield ("event", StreamEvent(kind="thought", text=ev_text))
+                                if not saw_content and max_thought_chars > 0 and thought_chars >= max_thought_chars:
+                                    capped = True
+                                    break
                             else:
+                                saw_content = True
                                 for sentence in splitter.feed(ev_text):
-                                    yield StreamEvent(kind="sentence", text=sentence)
+                                    yield ("event", StreamEvent(kind="sentence", text=sentence))
+                        if capped:
+                            break
 
         except httpx.ConnectError:
-            yield StreamEvent(
+            yield ("event", StreamEvent(
                 kind="error",
                 text=f"Cannot reach llama-server at {self.cfg.base_url}. Is the reasoner running?",
-            )
+            ))
             return
         except httpx.ReadTimeout:
-            yield StreamEvent(kind="error", text="Reasoner stream timed out.")
+            yield ("event", StreamEvent(kind="error", text="Reasoner stream timed out."))
             return
 
-        # Flush demuxer + clause tail on clean EOF
+        if capped:
+            yield ("capped", StreamEvent(kind="thought", text="\n[Deliberation capped — answering directly]"))
+            return
+
         for ev_kind, ev_text in demuxer.flush():
             if ev_kind == "thought":
-                yield StreamEvent(kind="thought", text=ev_text)
+                yield ("event", StreamEvent(kind="thought", text=ev_text))
             else:
                 for sentence in splitter.feed(ev_text):
-                    yield StreamEvent(kind="sentence", text=sentence)
+                    yield ("event", StreamEvent(kind="sentence", text=sentence))
 
         for tail_sentence in splitter.flush():
-            yield StreamEvent(kind="sentence", text=tail_sentence)
+            yield ("event", StreamEvent(kind="sentence", text=tail_sentence))
 
-        yield StreamEvent(kind="meta", finish_reason=finish_reason)
+        yield ("event", StreamEvent(kind="meta", finish_reason=finish_reason))
+
+    async def stream_turn(
+        self,
+        messages: List[Dict[str, str]],
+        mode_name: str,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        if self._client is None:
+            raise RuntimeError("ReasonerClient not started")
+
+        _, mode_cfg = self.get_mode(mode_name)
+        was_capped = False
+
+        async for tag, ev in self._stream_once(
+            messages=messages,
+            max_tokens=mode_cfg.max_tokens,
+            enable_thinking=mode_cfg.enable_thinking,
+            reasoning_budget=mode_cfg.reasoning_budget,
+            max_thought_chars=mode_cfg.max_thought_chars,
+        ):
+            if tag == "capped":
+                was_capped = True
+                yield ev
+                break
+            yield ev
+
+        # Bridge-enforced fallback: reuse KV prefix cache with enable_thinking=False for instant spoken answer
+        if was_capped:
+            logger.info("Deliberation capped at %d chars in '%s' mode; completing directly.", mode_cfg.max_thought_chars, mode_name)
+            async for _, ev in self._stream_once(
+                messages=messages,
+                max_tokens=512,
+                enable_thinking=False,
+                reasoning_budget=0,
+                max_thought_chars=0,
+            ):
+                yield ev
