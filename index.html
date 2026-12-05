@@ -88,6 +88,7 @@
   .btn-talk { background: #2563eb; }
   .btn-talk:hover { background: #1d4ed8; }
   .btn-talk.is-recording { background: #dc2626; box-shadow: 0 0 10px rgba(220, 38, 38, 0.35); }
+  .btn-talk.is-recording:hover { background: #b91c1c; }
   .btn-interrupt { background: #92400e; }
   .btn-interrupt:hover { background: #b45309; }
   .seg-btn {
@@ -210,6 +211,7 @@
     color: #828ba2;
     user-select: none;
     font-weight: 500;
+    padding: 2px 0;
   }
   .thought-accordion summary:hover { color: #b0bcd8; }
   .thought-log {
@@ -219,7 +221,7 @@
     color: #9aa5b8;
     font-family: Consolas, monospace;
     font-size: 0.76rem;
-    max-height: 180px;
+    max-height: 200px;
     overflow-y: auto;
   }
   .sidebar-help {
@@ -240,9 +242,8 @@
 
   <div class="section-label">Microphone</div>
   <div class="btn-group">
-    <button id="sessionBtn" class="control-btn btn-talk">Mic On (Space)</button>
-    <button id="interruptBtn" class="control-btn btn-interrupt">Interrupt (Esc)</button>
-    <button id="muteBtn" class="control-btn">Mic Off</button>
+    <button id="micToggleBtn" type="button" class="control-btn btn-talk">Unmute Mic (Space)</button>
+    <button id="interruptBtn" type="button" class="control-btn btn-interrupt">Interrupt (Esc)</button>
   </div>
 
   <div class="section-label">Mic Activity & Gate</div>
@@ -266,8 +267,8 @@
 
   <div class="section-label">Reasoning Mode</div>
   <div class="seg-group" id="reasoning-selector">
-    <button type="button" class="control-btn seg-btn" data-mode="direct">Direct</button>
-    <button type="button" class="control-btn seg-btn active" data-mode="brief">Brief</button>
+    <button type="button" class="control-btn seg-btn active" data-mode="direct">Direct</button>
+    <button type="button" class="control-btn seg-btn" data-mode="brief">Brief</button>
     <button type="button" class="control-btn seg-btn" data-mode="deep">Deep</button>
   </div>
 
@@ -288,8 +289,8 @@
 
   <div class="sidebar-help">
     <strong>Controls:</strong><br>
-    • <strong>Space:</strong> Mic On / Off<br>
-    • <strong>Esc:</strong> Interrupt speech (or Mute if idle)<br>
+    • <strong>Space:</strong> Mute / Unmute Mic<br>
+    • <strong>Esc:</strong> Interrupt AI speech<br>
     • Yellow tick = VAD gate
   </div>
 </div>
@@ -298,19 +299,59 @@
   <div id="transcript-container">
     <div class="msg-bubble assistant">
       <span class="msg-time">System</span>
-      Session ready. Click "Mic On" or press Space to open the microphone.
+      Session ready. Click "Unmute Mic" or press Space to begin.
     </div>
   </div>
 </div>
 
 <script>
-const SILENCE_DURATION_MS = 1000;      // Tighter pause before turn commit (was 1400ms)
+const SILENCE_DURATION_MS = 1000;      // Pause before turn commit
 const MIN_UTTERANCE_MS = 480;          // Ignore short clicks/coughs
-const BARGE_IN_TRIGGER_MS = 350;       // Sustained speech required to interrupt (ignores clicks/creaks)
-const BARGE_IN_MULTIPLIER = 2.2;       // Voice barge-in requires clearly stronger signal than ambient VAD
+const BARGE_IN_TRIGGER_MS = 350;       // Sustained speech required to interrupt
+const BARGE_IN_MULTIPLIER = 2.2;       // Voice barge-in requires stronger signal than ambient VAD
 const BARGE_IN_MIN_RMS = 0.055;        // Hard floor for acoustic barge-in
 const MUTE_DEBOUNCE_MS = 350;
 const MAX_DOM_BUBBLES = 80;
+const RECONNECT_DELAY_MS = 3000;
+
+const MIC_WORKLET_CODE = `
+class Lfm3MicProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._chunkSize = 2048;
+    this._buf = new Float32Array(this._chunkSize);
+    this._offset = 0;
+  }
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || !input[0]) return true;
+    const channel = input[0];
+    let readIdx = 0;
+    while (readIdx < channel.length) {
+      const space = this._chunkSize - this._offset;
+      const toCopy = Math.min(space, channel.length - readIdx);
+      this._buf.set(channel.subarray(readIdx, readIdx + toCopy), this._offset);
+      this._offset += toCopy;
+      readIdx += toCopy;
+      if (this._offset >= this._chunkSize) {
+        let sum = 0;
+        const pcm16 = new Int16Array(this._chunkSize);
+        for (let i = 0; i < this._chunkSize; i++) {
+          const s = Math.max(-1, Math.min(1, this._buf[i]));
+          sum += s * s;
+          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        }
+        const rms = Math.sqrt(sum / this._chunkSize);
+        const frameMs = (this._chunkSize / sampleRate) * 1000;
+        this.port.postMessage({ pcm16: pcm16.buffer, rms, frameMs }, [pcm16.buffer]);
+        this._offset = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("lfm3-mic-processor", Lfm3MicProcessor);
+`;
 
 let vadThreshold = parseFloat(localStorage.getItem("lfm3_vad_threshold") || "0.028");
 if (Number.isNaN(vadThreshold) || vadThreshold < 0.010 || vadThreshold > 0.080) {
@@ -318,9 +359,13 @@ if (Number.isNaN(vadThreshold) || vadThreshold < 0.010 || vadThreshold > 0.080) 
 }
 
 let ws = null;
+let reconnectTimer = null;
 let audioCtx = null;
+let workletRegistered = false;
 let mediaStream = null;
-let processorNode = null;
+let micSourceNode = null;
+let captureNode = null;
+let silentGainNode = null;
 
 // Playback graph (gapless timeline + click-free GainNode fade)
 let playbackGainNode = null;
@@ -329,7 +374,7 @@ let nextPlayTime = 0;
 let isPlayingAudio = false;
 
 // Session, VAD, and Turn Epoch state
-let isSessionActive = false;
+let isMicActive = false;
 let isSpeakingToMic = false;
 let isBackendProcessing = false;
 let silenceTimer = null;
@@ -338,7 +383,8 @@ let bargeInSpeechMs = 0;
 let muteDebounceUntil = 0;
 
 let bargeInMode = "voice";        // "voice" | "manual"
-let reasoningMode = "brief";      // "direct" | "brief" | "deep"
+let reasoningMode = "direct";     // Synced with backend session_info on connect
+let userSelectedMode = false;
 
 // Deterministic interrupt / turn_id fencing
 let minAcceptedTurnId = 0;
@@ -369,6 +415,42 @@ function syncVadUi() {
   if (mark) mark.style.left = Math.min(98, Math.round(vadThreshold * 500)) + "%";
 }
 
+function syncReasoningModeUi(mode) {
+  if (!mode) return;
+  reasoningMode = mode;
+  document.querySelectorAll("#reasoning-selector .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mode === mode);
+  });
+}
+
+function syncMicButtonUi() {
+  const btn = document.getElementById("micToggleBtn");
+  if (!btn) return;
+  if (isMicActive) {
+    btn.textContent = "Mute Mic (Space)";
+    btn.classList.add("is-recording");
+  } else {
+    btn.textContent = "Unmute Mic (Space)";
+    btn.classList.remove("is-recording");
+  }
+}
+
+function refreshIdleStatus() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    updateStatus("Disconnected", "");
+  } else if (isPlayingAudio) {
+    updateStatus("Speaking", "speaking");
+  } else if (isBackendProcessing) {
+    updateStatus("Processing...", "processing");
+  } else if (isSpeakingToMic) {
+    updateStatus("Hearing Speech...", "recording");
+  } else if (isMicActive) {
+    updateStatus("Listening", "recording");
+  } else {
+    updateStatus("Muted", "");
+  }
+}
+
 function nowTimeStr() {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
@@ -378,6 +460,17 @@ function updateStatus(label, cls) {
   if (!badge) return;
   badge.textContent = label;
   badge.className = "status-badge " + (cls || "");
+}
+
+function isNearBottom(el, thresholdPx = 90) {
+  if (!el) return true;
+  return (el.scrollHeight - el.scrollTop - el.clientHeight) <= thresholdPx;
+}
+
+function scrollToBottomIfNear(el, wasNearBottom) {
+  if (el && wasNearBottom) {
+    el.scrollTop = el.scrollHeight;
+  }
 }
 
 function trimTranscriptDom() {
@@ -393,6 +486,26 @@ function resetTurnDomPointers() {
   currentThoughtContainer = null;
   currentAssistantBubble = null;
   currentAssistantTextSpan = null;
+}
+
+function appendSystemMessage(text) {
+  const container = document.getElementById("transcript-container");
+  if (!container) return;
+  const bubble = document.createElement("div");
+  bubble.className = "msg-bubble assistant";
+
+  const timeSpan = document.createElement("span");
+  timeSpan.className = "msg-time";
+  timeSpan.textContent = `System • ${nowTimeStr()}`;
+
+  const body = document.createElement("span");
+  body.textContent = text;
+
+  bubble.appendChild(timeSpan);
+  bubble.appendChild(body);
+  container.appendChild(bubble);
+  trimTranscriptDom();
+  container.scrollTop = container.scrollHeight;
 }
 
 function appendUserMessage(text) {
@@ -451,6 +564,7 @@ function ensureAssistantBubble(turnId) {
 
 function appendThoughtChunk(turnId, text) {
   const container = document.getElementById("transcript-container");
+  const stickMain = isNearBottom(container);
   const bubble = ensureAssistantBubble(turnId);
   if (!bubble) return;
 
@@ -469,20 +583,24 @@ function appendThoughtChunk(turnId, text) {
     details.appendChild(pre);
     bubble.appendChild(details);
 
-    currentThoughtContainer = { details, summary, pre };
+    currentThoughtContainer = { details, summary, pre, autoCollapsed: false };
   }
 
+  const stickPre = isNearBottom(currentThoughtContainer.pre, 40);
   currentThoughtContainer.pre.textContent += text;
-  currentThoughtContainer.pre.scrollTop = currentThoughtContainer.pre.scrollHeight;
-  container.scrollTop = container.scrollHeight;
+  scrollToBottomIfNear(currentThoughtContainer.pre, stickPre);
+  scrollToBottomIfNear(container, stickMain);
 }
 
 function appendAssistantChunk(turnId, text) {
   const container = document.getElementById("transcript-container");
+  const stickMain = isNearBottom(container);
   const bubble = ensureAssistantBubble(turnId);
   if (!bubble) return;
 
-  if (currentThoughtContainer && currentThoughtContainer.details.open) {
+  // Collapse deliberation accordion ONCE when spoken output begins; never fight user re-opens
+  if (currentThoughtContainer && !currentThoughtContainer.autoCollapsed) {
+    currentThoughtContainer.autoCollapsed = true;
     currentThoughtContainer.details.open = false;
     currentThoughtContainer.summary.textContent = "Deliberation (Completed)";
   }
@@ -493,18 +611,19 @@ function appendAssistantChunk(turnId, text) {
   }
 
   currentAssistantTextSpan.textContent += (currentAssistantTextSpan.textContent ? " " : "") + text;
-  container.scrollTop = container.scrollHeight;
+  scrollToBottomIfNear(container, stickMain);
 }
 
 function attachMetricsFooter(metrics) {
   if (!currentAssistantBubble || !metrics) return;
+  const container = document.getElementById("transcript-container");
+  const stickMain = isNearBottom(container);
   const footer = document.createElement("span");
   footer.className = "msg-metrics";
   footer.textContent =
     `ASR ${metrics.asr_ms}ms | TTFT ${metrics.qwen_ttft_ms}ms | TTS ${metrics.tts_ms}ms (${metrics.chunks}ch) | Total ${(metrics.total_ms / 1000).toFixed(2)}s | VRAM ${metrics.vram_gb}GB`;
   currentAssistantBubble.appendChild(footer);
-  const container = document.getElementById("transcript-container");
-  if (container) container.scrollTop = container.scrollHeight;
+  scrollToBottomIfNear(container, stickMain);
 }
 
 // --- Video Controls ---
@@ -546,8 +665,8 @@ async function toggleStream(sourceType) {
   }
 }
 
-btnCam.onclick = () => toggleStream("camera");
-btnScreen.onclick = () => toggleStream("screen");
+btnCam.onclick = () => { btnCam.blur(); toggleStream("camera"); };
+btnScreen.onclick = () => { btnScreen.blur(); toggleStream("screen"); };
 
 function captureCurrentFrameBase64() {
   if (!activeVideoStream || videoElem.readyState < 2) return null;
@@ -563,6 +682,7 @@ function captureCurrentFrameBase64() {
 async function ensureAudioContext() {
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    workletRegistered = false;
   }
   if (audioCtx.state === "suspended") {
     await audioCtx.resume();
@@ -641,17 +761,20 @@ async function scheduleAudioChunk(pcmBase64, sampleRate) {
     if (activeSourceNodes.size === 0) {
       isPlayingAudio = false;
       nextPlayTime = 0;
-      if (!isBackendProcessing) {
-        updateStatus(isSessionActive ? "Listening" : "Muted", isSessionActive ? "recording" : "");
-      }
+      refreshIdleStatus();
     }
   };
 
   source.start(startTime);
 }
 
-// --- Interrupt & Session Control ---
-function triggerInterrupt(keepListening = true) {
+// --- Interrupt & Mic Lifecycle Control ---
+function triggerInterrupt() {
+  if (currentThoughtContainer && !currentThoughtContainer.autoCollapsed) {
+    currentThoughtContainer.autoCollapsed = true;
+    currentThoughtContainer.summary.textContent = "Deliberation (Interrupted)";
+  }
+
   cutAudioOutput();
   isBackendProcessing = false;
   isSpeakingToMic = false;
@@ -669,29 +792,132 @@ function triggerInterrupt(keepListening = true) {
     ws.send(JSON.stringify({ type: "interrupt", req_id: pendingInterruptReqId }));
   }
 
-  if (keepListening && isSessionActive) {
-    updateStatus("Listening", "recording");
+  refreshIdleStatus();
+}
+
+function stopMicCapture() {
+  if (captureNode) {
+    try {
+      if (captureNode.port) captureNode.port.onmessage = null;
+      if ("onaudioprocess" in captureNode) captureNode.onaudioprocess = null;
+      captureNode.disconnect();
+    } catch (_) {}
+    captureNode = null;
+  }
+  if (micSourceNode) {
+    try { micSourceNode.disconnect(); } catch (_) {}
+    micSourceNode = null;
+  }
+  if (silentGainNode) {
+    try { silentGainNode.disconnect(); } catch (_) {}
+    silentGainNode = null;
+  }
+  if (mediaStream) {
+    mediaStream.getTracks().forEach(t => t.stop());
+    mediaStream = null;
   }
 }
 
-function setSessionMute() {
+function setMicMuted() {
   muteDebounceUntil = Date.now() + MUTE_DEBOUNCE_MS;
-  isSessionActive = false;
-  triggerInterrupt(false);
-  updateStatus("Muted", "");
+  isMicActive = false;
+  bargeInSpeechMs = 0;
+
+  if (silenceTimer) {
+    clearTimeout(silenceTimer);
+    silenceTimer = null;
+  }
+  if (isSpeakingToMic) {
+    isSpeakingToMic = false;
+    turnSpeechMs = 0;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "abort_turn" }));
+    }
+  }
+
+  // Fully release microphone tracks so Thorium's pink active-mic dot turns off
+  stopMicCapture();
 
   const vu = document.getElementById("vu-bar");
   if (vu) vu.style.width = "0%";
 
-  const btn = document.getElementById("sessionBtn");
-  if (btn) {
-    btn.textContent = "Mic On (Space)";
-    btn.classList.remove("is-recording");
+  syncMicButtonUi();
+  refreshIdleStatus();
+}
+
+function handleAudioFrame(pcm16Buffer, rms, frameMs) {
+  const vu = document.getElementById("vu-bar");
+
+  if (!isMicActive || !ws || ws.readyState !== WebSocket.OPEN) {
+    if (vu) vu.style.width = "0%";
+    return;
+  }
+
+  if (Date.now() < muteDebounceUntil) {
+    if (vu) vu.style.width = "0%";
+    return;
+  }
+
+  if (vu) vu.style.width = Math.min(100, Math.round(rms * 500)) + "%";
+
+  // Hardened Voice Barge-In: requires strong sustained speech (ignores clicks & chair creaks)
+  if (isPlayingAudio || isBackendProcessing) {
+    const bargeThreshold = Math.max(vadThreshold * BARGE_IN_MULTIPLIER, BARGE_IN_MIN_RMS);
+    if (bargeInMode === "voice" && rms > bargeThreshold) {
+      bargeInSpeechMs += frameMs;
+      if (bargeInSpeechMs >= BARGE_IN_TRIGGER_MS) {
+        triggerInterrupt();
+      }
+    } else {
+      bargeInSpeechMs = 0;
+    }
+    return;
+  }
+
+  if (rms > vadThreshold) {
+    turnSpeechMs += frameMs;
+    if (!isSpeakingToMic) {
+      isSpeakingToMic = true;
+      updateStatus("Hearing Speech...", "recording");
+      ws.send(JSON.stringify({ type: "start_turn" }));
+    }
+    if (silenceTimer) {
+      clearTimeout(silenceTimer);
+      silenceTimer = null;
+    }
+    ws.send(pcm16Buffer);
+  } else if (isSpeakingToMic) {
+    ws.send(pcm16Buffer);
+    if (!silenceTimer) {
+      silenceTimer = setTimeout(() => {
+        isSpeakingToMic = false;
+        silenceTimer = null;
+        if (vu) vu.style.width = "0%";
+
+        if (turnSpeechMs < MIN_UTTERANCE_MS) {
+          refreshIdleStatus();
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "abort_turn" }));
+          }
+        } else {
+          isBackendProcessing = true;
+          updateStatus("Processing...", "processing");
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              type: "commit_turn",
+              image: captureCurrentFrameBase64(),
+              reasoning_mode: reasoningMode,
+            }));
+          }
+        }
+        turnSpeechMs = 0;
+      }, SILENCE_DURATION_MS);
+    }
   }
 }
 
-// --- Audio Capture Pipeline ---
-async function ensureAudioPipeline() {
+// --- Audio Capture Pipeline (AudioWorkletNode with automatic ScriptProcessor fallback) ---
+async function startMicCapture() {
   await ensureAudioContext();
   if (mediaStream) return;
 
@@ -705,93 +931,56 @@ async function ensureAudioPipeline() {
     }
   });
 
-  const micSource = audioCtx.createMediaStreamSource(mediaStream);
-  processorNode = audioCtx.createScriptProcessor(2048, 1, 1);
-  micSource.connect(processorNode);
+  micSourceNode = audioCtx.createMediaStreamSource(mediaStream);
+  silentGainNode = audioCtx.createGain();
+  silentGainNode.gain.value = 0.0;
 
-  const silentGain = audioCtx.createGain();
-  silentGain.gain.value = 0.0;
-  processorNode.connect(silentGain);
-  silentGain.connect(audioCtx.destination);
-
-  processorNode.onaudioprocess = (e) => {
-    const vu = document.getElementById("vu-bar");
-
-    if (!isSessionActive || !ws || ws.readyState !== WebSocket.OPEN) {
-      if (vu) vu.style.width = "0%";
-      return;
-    }
-
-    if (Date.now() < muteDebounceUntil) {
-      if (vu) vu.style.width = "0%";
-      return;
-    }
-
-    const inputData = e.inputBuffer.getChannelData(0);
-    let sum = 0;
-    for (let i = 0; i < inputData.length; i++) sum += inputData[i] * inputData[i];
-    const rms = Math.sqrt(sum / inputData.length);
-    if (vu) vu.style.width = Math.min(100, Math.round(rms * 500)) + "%";
-
-    const frameMs = (inputData.length / audioCtx.sampleRate) * 1000;
-
-    // Hardened Voice Barge-In: requires strong sustained speech (ignores clicks & chair creaks)
-    if (isPlayingAudio || isBackendProcessing) {
-      const bargeThreshold = Math.max(vadThreshold * BARGE_IN_MULTIPLIER, BARGE_IN_MIN_RMS);
-      if (bargeInMode === "voice" && rms > bargeThreshold) {
-        bargeInSpeechMs += frameMs;
-        if (bargeInSpeechMs >= BARGE_IN_TRIGGER_MS) {
-          triggerInterrupt(true);
+  let usedWorklet = false;
+  if (audioCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+    try {
+      if (!workletRegistered) {
+        const blob = new Blob([MIC_WORKLET_CODE], { type: "application/javascript" });
+        const url = URL.createObjectURL(blob);
+        try {
+          await audioCtx.audioWorklet.addModule(url);
+          workletRegistered = true;
+        } finally {
+          URL.revokeObjectURL(url);
         }
-      } else {
-        bargeInSpeechMs = 0;
       }
-      return;
+      const workletNode = new AudioWorkletNode(audioCtx, "lfm3-mic-processor");
+      workletNode.port.onmessage = (e) => {
+        const { pcm16, rms, frameMs } = e.data;
+        handleAudioFrame(pcm16, rms, frameMs);
+      };
+      captureNode = workletNode;
+      usedWorklet = true;
+    } catch (err) {
+      console.warn("[LFM3] AudioWorklet unavailable, falling back to ScriptProcessor:", err);
     }
+  }
 
-    const pcm16 = new Int16Array(inputData.length);
-    for (let i = 0; i < inputData.length; i++) {
-      const s = Math.max(-1, Math.min(1, inputData[i]));
-      pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
-    }
+  if (!usedWorklet) {
+    const scriptNode = audioCtx.createScriptProcessor(2048, 1, 1);
+    scriptNode.onaudioprocess = (e) => {
+      const inputData = e.inputBuffer.getChannelData(0);
+      let sum = 0;
+      const pcm16 = new Int16Array(inputData.length);
+      for (let i = 0; i < inputData.length; i++) {
+        const s = Math.max(-1, Math.min(1, inputData[i]));
+        sum += s * s;
+        pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+      const rms = Math.sqrt(sum / inputData.length);
+      const frameMs = (inputData.length / audioCtx.sampleRate) * 1000;
+      handleAudioFrame(pcm16.buffer, rms, frameMs);
+    };
+    captureNode = scriptNode;
+  }
 
-    if (rms > vadThreshold) {
-      turnSpeechMs += frameMs;
-      if (!isSpeakingToMic) {
-        isSpeakingToMic = true;
-        updateStatus("Hearing Speech...", "recording");
-        ws.send(JSON.stringify({ type: "start_turn" }));
-      }
-      if (silenceTimer) {
-        clearTimeout(silenceTimer);
-        silenceTimer = null;
-      }
-      ws.send(pcm16.buffer);
-    } else if (isSpeakingToMic) {
-      ws.send(pcm16.buffer);
-      if (!silenceTimer) {
-        silenceTimer = setTimeout(() => {
-          isSpeakingToMic = false;
-          silenceTimer = null;
-          if (vu) vu.style.width = "0%";
-
-          if (turnSpeechMs < MIN_UTTERANCE_MS) {
-            updateStatus("Listening", "recording");
-            ws.send(JSON.stringify({ type: "abort_turn" }));
-          } else {
-            isBackendProcessing = true;
-            updateStatus("Processing...", "processing");
-            ws.send(JSON.stringify({
-              type: "commit_turn",
-              image: captureCurrentFrameBase64(),
-              reasoning_mode: reasoningMode,
-            }));
-          }
-          turnSpeechMs = 0;
-        }, SILENCE_DURATION_MS);
-      }
-    }
-  };
+  micSourceNode.connect(captureNode);
+  captureNode.connect(silentGainNode);
+  silentGainNode.connect(audioCtx.destination);
 }
 
 // --- WebSocket Connection & Epoch-Fenced Message Router ---
@@ -800,6 +989,16 @@ function ensureSocket(callback) {
     if (callback) callback();
     return;
   }
+  if (ws && ws.readyState === WebSocket.CONNECTING) {
+    if (callback) ws.addEventListener("open", callback, { once: true });
+    return;
+  }
+
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   ws = new WebSocket(`${proto}//${window.location.host}/ws/direct`);
   ws.binaryType = "arraybuffer";
@@ -808,7 +1007,10 @@ function ensureSocket(callback) {
     console.log("[LFM3] WebSocket connected.");
     minAcceptedTurnId = 0;
     awaitingInterruptAck = false;
-    ws.send(JSON.stringify({ type: "set_config", reasoning_mode: reasoningMode }));
+    if (userSelectedMode) {
+      ws.send(JSON.stringify({ type: "set_config", reasoning_mode: reasoningMode }));
+    }
+    refreshIdleStatus();
     if (callback) callback();
   };
 
@@ -820,6 +1022,11 @@ function ensureSocket(callback) {
       if (typeof msg.history_turns === "number") {
         const el = document.getElementById("history-count");
         if (el) el.textContent = String(msg.history_turns);
+      }
+      if (msg.reasoning_mode && !userSelectedMode) {
+        syncReasoningModeUi(msg.reasoning_mode);
+      } else if (msg.reasoning_mode && msg.reasoning_mode === reasoningMode) {
+        syncReasoningModeUi(msg.reasoning_mode);
       }
       return;
     }
@@ -860,12 +1067,14 @@ function ensureSocket(callback) {
 
     } else if (msg.type === "status") {
       isBackendProcessing = false;
-      if (!isPlayingAudio) {
-        updateStatus(isSessionActive ? "Listening" : "Muted", isSessionActive ? "recording" : "");
-      }
+      refreshIdleStatus();
 
     } else if (msg.type === "turn_complete") {
       isBackendProcessing = false;
+      if (currentThoughtContainer && !currentThoughtContainer.autoCollapsed) {
+        currentThoughtContainer.autoCollapsed = true;
+        currentThoughtContainer.summary.textContent = "Deliberation (Completed)";
+      }
       if (typeof msg.history_turns === "number") {
         const el = document.getElementById("history-count");
         if (el) el.textContent = String(msg.history_turns);
@@ -874,61 +1083,85 @@ function ensureSocket(callback) {
         attachMetricsFooter(msg.metrics);
       }
       resetTurnDomPointers();
-      if (!isPlayingAudio) {
-        updateStatus(isSessionActive ? "Listening" : "Muted", isSessionActive ? "recording" : "");
-      }
+      refreshIdleStatus();
     }
   };
 
   ws.onclose = () => {
     console.warn("[LFM3] WebSocket closed.");
     ws = null;
-    isSessionActive = false;
-    isSpeakingToMic = false;
     isBackendProcessing = false;
     cutAudioOutput();
+    setMicMuted();
     updateStatus("Disconnected", "");
-    const btn = document.getElementById("sessionBtn");
-    if (btn) {
-      btn.textContent = "Mic On (Space)";
-      btn.classList.remove("is-recording");
+
+    if (!reconnectTimer) {
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        ensureSocket();
+      }, RECONNECT_DELAY_MS);
     }
   };
 }
 
-async function toggleListeningSession() {
-  const btn = document.getElementById("sessionBtn");
-  if (!isSessionActive) {
+async function toggleMicMute() {
+  if (!isMicActive) {
     muteDebounceUntil = Date.now() + MUTE_DEBOUNCE_MS;
-    isSessionActive = true;
-    if (btn) {
-      btn.textContent = "Live / Streaming";
-      btn.classList.add("is-recording");
-    }
-    updateStatus("Listening", "recording");
-    cutAudioOutput();
+    isMicActive = true;
+    syncMicButtonUi();
+    refreshIdleStatus();
 
     try {
       ensureSocket(async () => {
+        if (!isMicActive) return;
         try {
-          await ensureAudioPipeline();
+          await startMicCapture();
+          refreshIdleStatus();
         } catch (err) {
           console.error("[LFM3] Audio hardware error:", err);
           alert("Microphone Error: " + err.message);
-          setSessionMute();
+          setMicMuted();
         }
       });
     } catch (err) {
       console.error("[LFM3] Socket failure:", err);
-      setSessionMute();
+      setMicMuted();
     }
   } else {
-    setSessionMute();
+    setMicMuted();
   }
+}
+
+function clearContext() {
+  cutAudioOutput();
+  isBackendProcessing = false;
+  isSpeakingToMic = false;
+  turnSpeechMs = 0;
+  bargeInSpeechMs = 0;
+  if (silenceTimer) {
+    clearTimeout(silenceTimer);
+    silenceTimer = null;
+  }
+  resetTurnDomPointers();
+
+  const container = document.getElementById("transcript-container");
+  if (container) container.innerHTML = "";
+  const countEl = document.getElementById("history-count");
+  if (countEl) countEl.textContent = "0";
+  appendSystemMessage("Context cleared. Ready for a fresh conversation.");
+
+  ensureSocket(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "clear_history" }));
+    }
+  });
+  refreshIdleStatus();
 }
 
 window.addEventListener("DOMContentLoaded", () => {
   syncVadUi();
+  syncMicButtonUi();
+  ensureSocket();
 
   document.getElementById("vadSlider")?.addEventListener("input", (e) => {
     vadThreshold = parseFloat(e.target.value);
@@ -936,23 +1169,21 @@ window.addEventListener("DOMContentLoaded", () => {
     syncVadUi();
   });
 
-  document.getElementById("sessionBtn")?.addEventListener("click", (e) => {
+  document.getElementById("micToggleBtn")?.addEventListener("click", (e) => {
     e.preventDefault();
-    toggleListeningSession();
+    e.currentTarget.blur();
+    toggleMicMute();
   });
 
   document.getElementById("interruptBtn")?.addEventListener("click", (e) => {
     e.preventDefault();
-    triggerInterrupt(true);
-  });
-
-  document.getElementById("muteBtn")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    setSessionMute();
+    e.currentTarget.blur();
+    triggerInterrupt();
   });
 
   document.querySelectorAll("#bargein-selector .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      btn.blur();
       bargeInMode = btn.dataset.bargein;
       document.querySelectorAll("#bargein-selector .seg-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
@@ -961,32 +1192,33 @@ window.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll("#reasoning-selector .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      reasoningMode = btn.dataset.mode;
-      document.querySelectorAll("#reasoning-selector .seg-btn").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "set_config", reasoning_mode: reasoningMode }));
-      }
+      btn.blur();
+      userSelectedMode = true;
+      syncReasoningModeUi(btn.dataset.mode);
+      ensureSocket(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "set_config", reasoning_mode: reasoningMode }));
+        }
+      });
     });
   });
 
-  document.getElementById("clearHistoryBtn")?.addEventListener("click", () => {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "clear_history" }));
-    }
+  document.getElementById("clearHistoryBtn")?.addEventListener("click", (e) => {
+    e.currentTarget.blur();
+    clearContext();
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.code === "Space" && (e.target === document.body || e.target.id === "sessionBtn")) {
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+    if (e.code === "Space") {
+      if (tag === "SUMMARY") return;
       e.preventDefault();
-      toggleListeningSession();
+      toggleMicMute();
     } else if (e.code === "Escape") {
       e.preventDefault();
-      if (isPlayingAudio || isBackendProcessing) {
-        triggerInterrupt(true);
-      } else {
-        setSessionMute();
-      }
+      triggerInterrupt();
     }
   });
 });
