@@ -26,6 +26,9 @@ class Lfm3Config:
     tts_max_new_tokens: int = 1536
     audio_temperature: float = 0.32
     audio_repetition_penalty: float = 1.35
+    fused_rms_norm: bool = True
+    compile_depth_decoder: bool = True
+    warmup_on_load: bool = True
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,9 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
             tts_max_new_tokens=int(lfm_raw.get("tts_max_new_tokens", Lfm3Config.tts_max_new_tokens)),
             audio_temperature=float(lfm_raw.get("audio_temperature", Lfm3Config.audio_temperature)),
             audio_repetition_penalty=float(lfm_raw.get("audio_repetition_penalty", Lfm3Config.audio_repetition_penalty)),
+            fused_rms_norm=bool(lfm_raw.get("fused_rms_norm", Lfm3Config.fused_rms_norm)),
+            compile_depth_decoder=bool(lfm_raw.get("compile_depth_decoder", Lfm3Config.compile_depth_decoder)),
+            warmup_on_load=bool(lfm_raw.get("warmup_on_load", Lfm3Config.warmup_on_load)),
         ),
         reasoner=ReasonerConfig(
             base_url=str(reasoner_url),

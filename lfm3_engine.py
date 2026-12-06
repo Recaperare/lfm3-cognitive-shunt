@@ -4,12 +4,14 @@ import asyncio
 import logging
 import threading
 import time
+import types
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Tuple
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from PIL import Image
 from transformers import AutoProcessor, StoppingCriteria, StoppingCriteriaList
 from transformers.dynamic_module_utils import get_class_from_dynamic_module
@@ -20,6 +22,12 @@ from config import AppConfig
 logger = logging.getLogger("LFM3-Engine")
 
 _CONTROL_TAGS = ("</think>", "<|im_end|>", "<|endoftext|>", "Assistant:", "assistant\n")
+
+
+def _fused_rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+    """Single-kernel CUDA RMSNorm replacing eager 6-op Python RMSNorm."""
+    w = self.weight if self.weight.dtype == hidden_states.dtype else self.weight.to(hidden_states.dtype)
+    return F.rms_norm(hidden_states, (hidden_states.shape[-1],), w, self.variance_epsilon)
 
 
 class AbortStoppingCriteria(StoppingCriteria):
@@ -60,9 +68,56 @@ class LFM3Engine:
         self.processor: Any = None
         self.model: Any = None
 
+    def _apply_fused_rms_norm(self) -> int:
+        patched = 0
+        for mod in self.model.modules():
+            if type(mod).__name__ in ("Lfm3RMSNorm", "Lfm3OmniRMSNorm"):
+                mod.forward = types.MethodType(_fused_rms_norm_forward, mod)
+                patched += 1
+        return patched
+
+    def _apply_depth_decoder_compile(self) -> bool:
+        if not self.device.startswith("cuda"):
+            return False
+        inner = getattr(self.model, "model", None)
+        depth_decoder = getattr(inner, "depth_decoder", None)
+        if depth_decoder is None:
+            return False
+        try:
+            inner.depth_decoder = torch.compile(
+                depth_decoder,
+                mode="reduce-overhead",
+                fullgraph=False,
+            )
+            return True
+        except Exception as exc:
+            logger.warning("Could not torch.compile depth_decoder; continuing in eager mode: %s", exc)
+            return False
+
+    def _warmup_sync(self) -> None:
+        """Pre-compile Triton/CUDA graphs and warm the audio encoder so Turn 1 has zero cold stall."""
+        t0 = time.perf_counter()
+        dummy_abort = threading.Event()
+        try:
+            _, tts_ms = self._synthesize_sync("Ready.", dummy_abort)
+            # 0.5s silent buffer warms the 10-layer audio encoder + ASR decode path
+            quiet = np.zeros(int(self.cfg.audio.asr_sample_rate * 0.5), dtype=np.float32)
+            _, asr_ms = self._transcribe_sync(quiet, dummy_abort)
+            self._empty_cache_sync()
+            logger.info(
+                "LFM3 warmup complete in %.2fs (TTS+compile=%.0fms, ASR=%.0fms)",
+                time.perf_counter() - t0, tts_ms, asr_ms,
+            )
+        except Exception as exc:
+            logger.warning("LFM3 startup warmup encountered a non-fatal error: %s", exc)
+
     def load(self) -> None:
         logger.info("Loading LFM3-Omni weights from %s onto %s...", self.cfg.lfm3.model_path, self.device)
         t0 = time.perf_counter()
+
+        if self.device.startswith("cuda"):
+            torch.set_float32_matmul_precision("high")
+
         self.processor = AutoProcessor.from_pretrained(
             self.cfg.lfm3.model_path,
             trust_remote_code=True,
@@ -71,17 +126,35 @@ class LFM3Engine:
             "modeling_lfm3_omni.Lfm3OmniForConditionalGeneration",
             self.cfg.lfm3.model_path,
         )
+        # Load without device_map="cuda" to avoid per-layer Transformers/Accelerate dispatch wrappers
         self.model = model_cls.from_pretrained(
             self.cfg.lfm3.model_path,
             torch_dtype=self._dtype,
-            device_map=self.device,
+            low_cpu_mem_usage=True,
         )
+        self.model.to(self.device)
         self.model.eval()
-        elapsed = time.perf_counter() - t0
+
+        opts: list[str] = []
+        if self.cfg.lfm3.fused_rms_norm:
+            n_norms = self._apply_fused_rms_norm()
+            opts.append(f"fused_rms_norm={n_norms}")
+        if self.cfg.lfm3.compile_depth_decoder and self._apply_depth_decoder_compile():
+            opts.append("depth_decoder=compiled(reduce-overhead)")
+
+        load_s = time.perf_counter() - t0
+        logger.info(
+            "LFM3-Omni weights loaded in %.2fs on %s (%s)",
+            load_s, self.device, ", ".join(opts) if opts else "eager",
+        )
+
+        if self.cfg.lfm3.warmup_on_load:
+            self._warmup_sync()
+
         m = self.vram_stats()
         logger.info(
-            "LFM3-Omni ready in %.2fs on %s (VRAM alloc=%.2f GB, reserved=%.2f GB)",
-            elapsed, self.device, m.vram_allocated_gb, m.vram_reserved_gb,
+            "LFM3-Omni ready in %.2fs total (VRAM alloc=%.2f GB, reserved=%.2f GB)",
+            time.perf_counter() - t0, m.vram_allocated_gb, m.vram_reserved_gb,
         )
 
     def shutdown(self) -> None:

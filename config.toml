@@ -14,6 +14,9 @@ vision_max_new_tokens = 160
 tts_max_new_tokens = 1536
 audio_temperature = 0.32
 audio_repetition_penalty = 1.35
+fused_rms_norm = true           # Single-kernel CUDA F.rms_norm (144 norm layers)
+compile_depth_decoder = true    # Triton + CUDA Graphs for static-shape audio depth decoder
+warmup_on_load = true           # Pre-compile graphs & warm ASR encoder at server startup
 
 [reasoner]
 base_url = "http://127.0.0.1:8083"
