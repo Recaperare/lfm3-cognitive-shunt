@@ -200,7 +200,7 @@ async def direct_stream_endpoint(client_ws: WebSocket):
             if abort_event.is_set() or turn_id != session.turn_id:
                 return
 
-            # 4. Assemble Multi-Turn Shunt Payload
+            # 4. Assemble Multi-Turn Shunt Payload (KV-cache safe tuning)
             if vision_context:
                 shunt_user_prompt = (
                     f"[Visual Context: {vision_context}]\n"
@@ -209,8 +209,24 @@ async def direct_stream_endpoint(client_ws: WebSocket):
             else:
                 shunt_user_prompt = user_text
 
+            has_vision = bool(image_b64 or vision_context)
             resolved_mode, mode_cfg = reasoner.get_mode(mode_name)
+            bypass_deliberation = reasoner.should_bypass_deliberation(
+                mode_cfg=mode_cfg,
+                user_text=user_text,
+                has_vision=has_vision,
+            )
+            apply_length_nudge = (not bypass_deliberation) and reasoner.should_apply_length_nudge(
+                mode_name=resolved_mode,
+                history=session.history,
+                user_text=user_text,
+                has_vision=has_vision,
+            )
+
+            # Keep mode_cfg.system_prompt intact even on bypass so llama-server preserves KV prefix reuse
             messages = session.history.build_messages(mode_cfg.system_prompt, shunt_user_prompt)
+            if apply_length_nudge:
+                messages = reasoner.attach_cadence_nudge(messages)
 
             # 5. Decoupled Producer (Qwen SSE) -> Queue -> Consumer (LFM3 TTS)
             sentence_queue: asyncio.Queue[Optional[Tuple[int, str]]] = asyncio.Queue(maxsize=16)
@@ -227,7 +243,11 @@ async def direct_stream_endpoint(client_ws: WebSocket):
                 nonlocal thought_chars, qwen_ttft_ms, finish_reason, stream_error
                 chunk_idx = 0
                 try:
-                    async for ev in reasoner.stream_turn(messages, resolved_mode):
+                    async for ev in reasoner.stream_turn(
+                        messages,
+                        resolved_mode,
+                        bypass_deliberation=bypass_deliberation,
+                    ):
                         if abort_event.is_set() or turn_id != session.turn_id:
                             break
 
@@ -312,8 +332,16 @@ async def direct_stream_endpoint(client_ws: WebSocket):
 
             total_ms = (time.perf_counter() - t_turn_start) * 1000.0
             vram = engine.vram_stats()
+            mode_label = resolved_mode
+            if bypass_deliberation:
+                mode_label = f"{resolved_mode}->direct(phatic)"
+            elif apply_length_nudge:
+                mode_label = f"{resolved_mode}+pace"
+
             metrics = {
                 "mode": resolved_mode,
+                "social_bypass": bypass_deliberation,
+                "length_nudge": apply_length_nudge,
                 "asr_ms": round(asr_ms, 1),
                 "vision_ms": round(vision_ms, 1),
                 "qwen_ttft_ms": round(qwen_ttft_ms or 0.0, 1),
@@ -324,9 +352,9 @@ async def direct_stream_endpoint(client_ws: WebSocket):
                 "vram_gb": vram.vram_allocated_gb,
             }
             logger.info(
-                "[Turn %d | %s] ASR=%.0fms Vis=%.0fms TTFT=%.0fms Thought=%dch TTS=%.0fms(%d) Total=%.0fms VRAM=%.2fGB Hist=%d",
-                turn_id, resolved_mode, asr_ms, vision_ms, qwen_ttft_ms or 0.0,
-                thought_chars, tts_total_ms, chunks_synthesized, total_ms,
+                "[Turn %d | %s] ASR=%.0fms Vis=%.0fms TTFT=%.0fms Thought=%dch Reply=%dch TTS=%.0fms(%d) Total=%.0fms VRAM=%.2fGB Hist=%d",
+                turn_id, mode_label, asr_ms, vision_ms, qwen_ttft_ms or 0.0,
+                thought_chars, len(full_reply), tts_total_ms, chunks_synthesized, total_ms,
                 vram.vram_allocated_gb, session.history.turn_count,
             )
 

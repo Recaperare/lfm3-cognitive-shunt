@@ -24,6 +24,173 @@ _ABBREVIATIONS = {
 
 _CANDIDATE_BOUNDARY_RE = re.compile(r'([.!?]+["\')\]]*\s+|\n+)')
 _CLAUSE_BOUNDARY_RE = re.compile(r'([,;:]\s+|\s+—\s+|\s+--\s+)')
+_PHATIC_CLEAN_RE = re.compile(r"[^a-z0-9'\s]+")
+
+# Phatic / social utterance catalog for fast deliberation bypass.
+# Intentionally excludes bare "yes"/"no"/"sure"/"go ahead" so greenlighting a
+# substantive follow-up still receives full reasoning.
+_PHATIC_GREETING_QUESTIONS = (
+    "how are you",
+    "how are you doing",
+    "how ya doing",
+    "how you doing",
+    "how's it going",
+    "hows it going",
+    "how is it going",
+    "how's everything",
+    "hows everything",
+    "how is everything",
+    "how's everything going",
+    "how is everything going",
+    "how have you been",
+    "how've you been",
+    "how's your day",
+    "how is your day",
+    "how's your day going",
+    "how is your day going",
+    "how's your morning",
+    "how's your afternoon",
+    "how's your evening",
+    "how's your night",
+    "what's up",
+    "whats up",
+    "what is up",
+    "what's new",
+    "whats new",
+    "you there",
+    "are you there",
+)
+
+_PHATIC_CORE_PHRASES = (
+    # Greetings & openers
+    "hi", "hey", "hello", "hiya", "howdy", "yo",
+    "hi there", "hey there", "hello there",
+    "good morning", "good afternoon", "good evening", "morning",
+    "nice to see you", "good to see you", "great to see you",
+    "good to hear from you", "nice to hear from you",
+    "good to talk to you", "nice talking to you", "good talking to you",
+    "welcome back", "i'm back", "im back",
+    # Acknowledgments, gratitude & conversational backchannels
+    "thanks", "thank you", "thank you so much", "thank you very much",
+    "thanks so much", "thanks a lot", "thanks a ton", "thanks a bunch",
+    "many thanks", "thanks again", "thank you again",
+    "appreciate it", "i appreciate it", "i appreciate that",
+    "really appreciate it", "really appreciate that", "much appreciated", "appreciated",
+    "sounds good", "sounds great", "sounds good to me",
+    "that sounds good", "that sounds great",
+    "looks good", "that looks good",
+    "works for me", "that works", "that works for me",
+    "got it", "gotcha", "i got it", "understood", "copy that", "roger", "roger that",
+    "noted", "good to know",
+    "makes sense", "that makes sense", "totally makes sense", "fair enough",
+    "that's helpful", "thats helpful", "very helpful", "super helpful", "really helpful", "helpful",
+    "all good", "we're good", "were good", "i'm good", "im good",
+    "all set", "i'm all set", "im all set", "we're all set", "were all set",
+    "okay", "ok", "okey dokey", "alright", "all right", "alrighty", "right on",
+    "cool", "awesome", "great", "nice", "perfect", "wonderful", "fantastic", "lovely", "sweet",
+    "sure thing", "for sure", "of course",
+    "no problem", "no worries", "you're welcome", "youre welcome", "my pleasure", "anytime",
+    "good point", "good call", "good idea", "agreed", "i agree", "definitely", "absolutely", "totally", "exactly",
+    # Closings & sign-offs
+    "bye", "bye bye", "goodbye", "good bye",
+    "see you", "see ya", "see you later", "see ya later", "see you soon",
+    "see you tomorrow", "see you next time",
+    "talk to you later", "talk to you soon", "talk later", "talk soon",
+    "catch you later", "catch ya later", "until next time", "later",
+    "good night", "goodnight", "night", "night night",
+    "take care", "be well", "stay safe", "stay well",
+    "have a good one", "have a great one",
+    "have a good day", "have a great day", "have a nice day",
+    "have a good night", "have a great night",
+    "have a good evening", "have a great evening",
+    "have a good weekend", "have a great weekend",
+    "cheers", "peace", "signing off",
+    "that's all", "thats all", "that's it", "thats it",
+    "that's all for now", "thats all for now", "nothing else",
+)
+
+# Softeners allowed ONLY when paired with at least one core phatic phrase or greeting question.
+_PHATIC_SOFTENERS = (
+    "oh", "ah", "aha", "well", "so", "and", "yeah", "yep", "yup", "yes",
+    "um", "uh", "hmm", "really", "very", "too", "again", "now", "then",
+    "there", "here", "man", "friend", "buddy", "pal", "mate", "my",
+    "today", "tonight", "anyway", "anyways",
+)
+
+
+def _build_phatic_index() -> Dict[str, List[Tuple[Tuple[str, ...], str]]]:
+    index: Dict[str, List[Tuple[Tuple[str, ...], str]]] = {}
+
+    def _add_group(phrases: Tuple[str, ...], category: str) -> None:
+        for phrase in phrases:
+            toks = tuple(phrase.split())
+            if toks:
+                index.setdefault(toks[0], []).append((toks, category))
+
+    _add_group(_PHATIC_GREETING_QUESTIONS, "greeting_q")
+    _add_group(_PHATIC_CORE_PHRASES, "core")
+    _add_group(_PHATIC_SOFTENERS, "softener")
+
+    for first_tok in index:
+        index[first_tok].sort(key=lambda item: len(item[0]), reverse=True)
+    return index
+
+
+_PHATIC_INDEX = _build_phatic_index()
+
+
+def is_phatic_turn(text: str, max_words: int = 10) -> bool:
+    """
+    Return True when `text` consists exclusively of short social acknowledgments,
+    greetings, or closings that do not benefit from multi-second deliberation.
+    """
+    raw = text.strip()
+    if not raw:
+        return False
+
+    has_question_mark = "?" in raw
+    normalized = (
+        raw.lower()
+        .replace("\u2019", "'")
+        .replace("\u2018", "'")
+        .replace("\u2014", " ")
+        .replace("\u2013", " ")
+        .replace("-", " ")
+    )
+    cleaned = _PHATIC_CLEAN_RE.sub(" ", normalized)
+    tokens = tuple(tok.strip("'") for tok in cleaned.split() if tok.strip("'"))
+
+    n = len(tokens)
+    if n == 0 or n > max_words:
+        return False
+
+    memo: Dict[Tuple[int, bool, bool], bool] = {}
+
+    def _dfs(idx: int, saw_core: bool, saw_greeting_q: bool) -> bool:
+        if idx == n:
+            if has_question_mark:
+                return saw_greeting_q
+            return saw_core or saw_greeting_q
+
+        state = (idx, saw_core, saw_greeting_q)
+        if state in memo:
+            return memo[state]
+
+        for phrase, category in _PHATIC_INDEX.get(tokens[idx], ()):
+            end = idx + len(phrase)
+            if end <= n and tokens[idx:end] == phrase:
+                if _dfs(
+                    end,
+                    saw_core or category == "core",
+                    saw_greeting_q or category == "greeting_q",
+                ):
+                    memo[state] = True
+                    return True
+
+        memo[state] = False
+        return False
+
+    return _dfs(0, False, False)
 
 
 def _trailing_tag_prefix_len(text: str, tag: str) -> int:
@@ -210,6 +377,13 @@ class ConversationHistory:
     def estimated_tokens(self) -> int:
         return sum(self._est_tokens(u) + self._est_tokens(a) for u, a in self._turns)
 
+    def recent_assistant_lengths(self, window: int = 2) -> List[int]:
+        """Read-only character lengths of the most recent `window` assistant replies."""
+        if window <= 0 or not self._turns:
+            return []
+        recent = list(self._turns)[-window:]
+        return [len(assistant_reply) for _, assistant_reply in recent]
+
     def clear(self) -> None:
         self._turns.clear()
 
@@ -252,6 +426,70 @@ class ReasonerClient:
             return mode_name, self.cfg.modes[mode_name]
         fallback = self.cfg.default_mode if self.cfg.default_mode in self.cfg.modes else next(iter(self.cfg.modes))
         return fallback, self.cfg.modes[fallback]
+
+    def should_bypass_deliberation(
+        self,
+        mode_cfg: ReasoningModeConfig,
+        user_text: str,
+        has_vision: bool = False,
+    ) -> bool:
+        """Skip thinking on short phatic greetings, acknowledgments, and sign-offs."""
+        if not self.cfg.social_bypass_enabled:
+            return False
+        if not mode_cfg.enable_thinking or has_vision:
+            return False
+        return is_phatic_turn(user_text, max_words=self.cfg.social_bypass_max_words)
+
+    def should_apply_length_nudge(
+        self,
+        mode_name: str,
+        history: ConversationHistory,
+        user_text: str,
+        has_vision: bool = False,
+    ) -> bool:
+        """
+        Detect sustained multi-turn reply-length creep in conversational modes
+        without interfering with deep mode, visual grounding, or long user prompts.
+        """
+        if not self.cfg.length_creep_guard or has_vision:
+            return False
+        if mode_name not in self.cfg.length_creep_modes:
+            return False
+        if len(user_text.strip()) > 240:
+            return False
+
+        window = max(1, self.cfg.length_creep_window)
+        recent_lens = history.recent_assistant_lengths(window)
+        if len(recent_lens) < window:
+            return False
+
+        trigger = self.cfg.length_creep_trigger_chars
+        avg_len = sum(recent_lens) / len(recent_lens)
+        min_len = min(recent_lens)
+        return avg_len >= trigger and min_len >= int(trigger * 0.65)
+
+    @staticmethod
+    def attach_cadence_nudge(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
+        """
+        Append a gentle, positive-steered spoken-cadence reminder to the tail of the
+        outgoing user turn only. Leaves ConversationHistory pure and KV prefix intact.
+        """
+        if not messages:
+            return []
+        out = list(messages)
+        nudge = (
+            "[Pace note: Let this reply breathe—a couple of relaxed, clear spoken "
+            "sentences is plenty here.]"
+        )
+        last = out[-1]
+        if last.get("role") == "user":
+            out[-1] = {
+                "role": "user",
+                "content": f"{last['content']}\n\n{nudge}",
+            }
+        else:
+            out.append({"role": "user", "content": nudge})
+        return out
 
     async def check_health(self) -> Dict[str, object]:
         if self._client is None:
@@ -420,20 +658,37 @@ class ReasonerClient:
         self,
         messages: List[Dict[str, str]],
         mode_name: str,
+        bypass_deliberation: bool = False,
     ) -> AsyncGenerator[StreamEvent, None]:
         if self._client is None:
             raise RuntimeError("ReasonerClient not started")
 
         _, mode_cfg = self.get_mode(mode_name)
+        if bypass_deliberation:
+            direct_cfg = self.cfg.modes.get("direct")
+            max_tokens = (
+                min(mode_cfg.max_tokens, direct_cfg.max_tokens)
+                if direct_cfg is not None
+                else min(mode_cfg.max_tokens, 1024)
+            )
+            enable_thinking = False
+            reasoning_budget = 0
+            max_thought_chars = 0
+        else:
+            max_tokens = mode_cfg.max_tokens
+            enable_thinking = mode_cfg.enable_thinking
+            reasoning_budget = mode_cfg.reasoning_budget
+            max_thought_chars = mode_cfg.max_thought_chars
+
         was_capped = False
         captured_thought: List[str] = []
 
         async for tag, ev in self._stream_once(
             messages=messages,
-            max_tokens=mode_cfg.max_tokens,
-            enable_thinking=mode_cfg.enable_thinking,
-            reasoning_budget=mode_cfg.reasoning_budget,
-            max_thought_chars=mode_cfg.max_thought_chars,
+            max_tokens=max_tokens,
+            enable_thinking=enable_thinking,
+            reasoning_budget=reasoning_budget,
+            max_thought_chars=max_thought_chars,
         ):
             if tag == "capped":
                 was_capped = True
@@ -449,11 +704,11 @@ class ReasonerClient:
             fallback_messages = self._build_carry_forward_messages(messages, scratchpad)
             logger.info(
                 "Deliberation capped at %d chars in '%s' mode; synthesizing reply with %d chars of carried notes.",
-                mode_cfg.max_thought_chars,
+                max_thought_chars,
                 mode_name,
                 len(scratchpad),
             )
-            fallback_max_tokens = min(mode_cfg.max_tokens, 768)
+            fallback_max_tokens = min(max_tokens, 768)
             async for _, ev in self._stream_once(
                 messages=fallback_messages,
                 max_tokens=fallback_max_tokens,

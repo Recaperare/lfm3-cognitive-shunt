@@ -27,6 +27,14 @@ min_clause_chars = 12
 first_clause_split_chars = 24   # Fast first spoken clause (~1.0-1.4s TTFA)
 clause_split_chars = 65         # Natural breath-group chunks for follow-on clauses
 
+# Conversational Tuning (v1.7.1)
+social_bypass_enabled = true    # Skip thinking on greetings, acknowledgments, and sign-offs
+social_bypass_max_words = 10
+length_creep_guard = true       # Gentle ephemeral cadence nudge on sustained multi-turn drift
+length_creep_window = 2
+length_creep_trigger_chars = 650
+length_creep_modes = ["direct", "brief"]
+
 [reasoner.modes.direct]
 max_tokens = 1024
 enable_thinking = false

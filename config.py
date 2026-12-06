@@ -4,7 +4,7 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Tuple
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,12 @@ class ReasonerConfig:
     min_clause_chars: int = 12
     first_clause_split_chars: int = 24
     clause_split_chars: int = 65
+    social_bypass_enabled: bool = True
+    social_bypass_max_words: int = 10
+    length_creep_guard: bool = True
+    length_creep_window: int = 2
+    length_creep_trigger_chars: int = 650
+    length_creep_modes: Tuple[str, ...] = ("direct", "brief")
     modes: Dict[str, ReasoningModeConfig] = field(default_factory=dict)
 
     @property
@@ -123,6 +129,12 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
             max_thought_chars=520,
         )
 
+    raw_creep_modes = rsn_raw.get("length_creep_modes", ReasonerConfig.length_creep_modes)
+    if isinstance(raw_creep_modes, str):
+        length_creep_modes = tuple(m.strip() for m in raw_creep_modes.split(",") if m.strip())
+    else:
+        length_creep_modes = tuple(str(m).strip() for m in raw_creep_modes if str(m).strip())
+
     model_path = os.environ.get("LFM3_MODEL_PATH", lfm_raw.get("model_path", Lfm3Config.model_path))
     reasoner_url = os.environ.get("REASONER_BASE_URL", rsn_raw.get("base_url", ReasonerConfig.base_url))
 
@@ -156,6 +168,14 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
             min_clause_chars=int(rsn_raw.get("min_clause_chars", ReasonerConfig.min_clause_chars)),
             first_clause_split_chars=int(rsn_raw.get("first_clause_split_chars", ReasonerConfig.first_clause_split_chars)),
             clause_split_chars=int(rsn_raw.get("clause_split_chars", ReasonerConfig.clause_split_chars)),
+            social_bypass_enabled=bool(rsn_raw.get("social_bypass_enabled", ReasonerConfig.social_bypass_enabled)),
+            social_bypass_max_words=int(rsn_raw.get("social_bypass_max_words", ReasonerConfig.social_bypass_max_words)),
+            length_creep_guard=bool(rsn_raw.get("length_creep_guard", ReasonerConfig.length_creep_guard)),
+            length_creep_window=int(rsn_raw.get("length_creep_window", ReasonerConfig.length_creep_window)),
+            length_creep_trigger_chars=int(
+                rsn_raw.get("length_creep_trigger_chars", ReasonerConfig.length_creep_trigger_chars)
+            ),
+            length_creep_modes=length_creep_modes,
             modes=modes,
         ),
         audio=AudioConfig(
