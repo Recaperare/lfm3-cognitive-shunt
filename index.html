@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -85,12 +85,15 @@
     text-align: center;
   }
   .control-btn:hover { background: #475569; }
+  .control-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-talk { background: #2563eb; }
   .btn-talk:hover { background: #1d4ed8; }
   .btn-talk.is-recording { background: #dc2626; box-shadow: 0 0 10px rgba(220, 38, 38, 0.35); }
   .btn-talk.is-recording:hover { background: #b91c1c; }
   .btn-interrupt { background: #92400e; }
   .btn-interrupt:hover { background: #b45309; }
+  .btn-teal { background: #0f766e; border-color: #14b8a6; }
+  .btn-teal:hover { background: #115e59; }
   .seg-btn {
     padding: 6px 4px;
     font-size: 0.72rem;
@@ -103,6 +106,181 @@
     color: #ffffff;
     border-color: #38bdf8;
   }
+  #lens-selector .seg-btn.active {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #2dd4bf;
+  }
+  #lens-selector .seg-btn[data-lens="custom"] {
+    grid-column: 1 / -1;
+  }
+  .custom-lens-panel {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    padding: 7px;
+    border-radius: 6px;
+    background: #111520;
+    border: 1px solid #2d3548;
+  }
+  .custom-lens-panel.visible {
+    display: flex;
+  }
+  .custom-lens-panel textarea {
+    width: 100%;
+    min-height: 64px;
+    resize: vertical;
+    background: #0b0d13;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 4px;
+    padding: 5px 6px;
+    font-family: inherit;
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+  .custom-lens-panel textarea:focus {
+    outline: none;
+    border-color: #2dd4bf;
+  }
+  .custom-temp-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.7rem;
+    color: #94a3b8;
+  }
+  .mini-clear-btn {
+    background: #1e293b;
+    color: #cbd5e1;
+    border: 1px solid #334155;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 0.66rem;
+    cursor: pointer;
+  }
+  .mini-clear-btn:hover {
+    background: #334155;
+    color: #ffffff;
+  }
+  .layer-toggle-btn.on {
+    background: #113238;
+    color: #5eead4;
+    border-color: #14b8a6;
+  }
+  .layer-toggle-btn.off {
+    background: #291f14;
+    color: #fbbf24;
+    border-color: #b45309;
+  }
+  #profile-meta-line.paused {
+    color: #fbbf24;
+    opacity: 0.8;
+  }
+  .vault-search-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .vault-search-row input,
+  .vault-search-row select {
+    background: #0b0d13;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-family: inherit;
+    font-size: 0.76rem;
+  }
+  .vault-search-row input { flex: 1; min-width: 140px; }
+  .vault-search-row select { max-width: 140px; }
+  .vault-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .vault-tab-btn {
+    background: #1e2433;
+    color: #94a3b8;
+    border: 1px solid #2d3548;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .vault-tab-btn.active {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #2dd4bf;
+  }
+  .vault-cols-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .vault-col-chip {
+    background: #1e293b;
+    color: #cbd5e1;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 3px 9px;
+    font-size: 0.7rem;
+    cursor: pointer;
+  }
+  .vault-col-chip.active {
+    background: #0c4a6e;
+    color: #e0f2fe;
+    border-color: #38bdf8;
+  }
+  .vault-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .vault-row {
+    background: #0f131d;
+    border: 1px solid #262d3d;
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 0.73rem;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .vault-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .vault-row-path {
+    color: #e2e8f0;
+    font-weight: 600;
+    word-break: break-all;
+  }
+  .vault-row-meta {
+    color: #94a3b8;
+    font-size: 0.68rem;
+  }
+  .vault-pill {
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .vault-pill.indexed { background: #113238; color: #5eead4; border: 1px solid #14b8a6; }
+  .vault-pill.needs_ocr { background: #3b260b; color: #fbbf24; border: 1px solid #b45309; }
+  .vault-pill.needs_vision { background: #0c2d48; color: #38bdf8; border: 1px solid #0284c7; }
+  .vault-pill.needs_asr { background: #2e1065; color: #c4b5fd; border: 1px solid #7c3aed; }
+  .vault-pill.metadata_only { background: #1e293b; color: #94a3b8; border: 1px solid #475569; }
+  .vault-pill.error { background: #450a0a; color: #fca5a5; border: 1px solid #dc2626; }
 
   .vu-container {
     position: relative;
@@ -154,7 +332,7 @@
   #transcript-container {
     flex: 1;
     overflow-y: auto;
-    padding: 20px;
+    padding: 20px 20px 38vh 20px; /* Portrait eye-level scrollback buffer */
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -224,6 +402,164 @@
     max-height: 200px;
     overflow-y: auto;
   }
+
+  /* Local Tool Chips */
+  .tool-chips-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 8px 0;
+  }
+  .tool-chip {
+    background: #111827;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 0.74rem;
+    font-family: Consolas, monospace;
+    max-width: 100%;
+  }
+  .tool-chip.running {
+    border-color: #d97706;
+    background: #1f1a10;
+  }
+  .tool-chip.done {
+    border-color: #059669;
+    background: #0f1f1a;
+  }
+  .tool-chip.err {
+    border-color: #dc2626;
+    background: #241215;
+  }
+  .tool-chip summary {
+    cursor: pointer;
+    user-select: none;
+    color: #cbd5e1;
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tool-chip summary::-webkit-details-marker { display: none; }
+  .tool-chip.running summary { color: #fbbf24; }
+  .tool-chip.done summary { color: #34d399; }
+  .tool-chip.err summary { color: #f87171; }
+  .tool-payload {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #263042;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #94a3b8;
+    font-size: 0.72rem;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+
+  /* Desk Mode Input Bar */
+  #voice-scope-wrap {
+    background: #0b0e16;
+    border-top: 1px solid #1e2433;
+    padding: 3px 16px;
+    display: flex;
+    align-items: center;
+  }
+  #voiceScope {
+    width: 100%;
+    height: 34px;
+    display: block;
+    border-radius: 6px;
+    background: #07090f;
+  }
+  #desk-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 16px;
+    background: #12151f;
+    border-top: 1px solid #262a36;
+  }
+  #desk-drag-handle {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: #94a3b8;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+    padding: 2px 4px 4px;
+    border-bottom: 1px solid #262a36;
+  }
+  #desk-drag-handle:active { cursor: grabbing; }
+  .desk-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    width: 100%;
+  }
+  #desk-bar.floating {
+    position: fixed;
+    z-index: 60;
+    width: min(580px, 92vw);
+    min-width: 300px;
+    border: 1px solid #38bdf8;
+    border-radius: 12px;
+    background: rgba(15, 20, 32, 0.95);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    resize: both;
+    overflow: hidden;
+  }
+  #desk-bar.floating #desk-drag-handle { display: flex; }
+  #deskInput {
+    flex: 1;
+    resize: none;
+    background: #0b0d13;
+    color: #e2e8f0;
+    border: 1px solid #2d3548;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-family: inherit;
+    font-size: 0.88rem;
+    line-height: 1.4;
+    max-height: 240px;
+    overflow-y: auto;
+    outline: none;
+  }
+  #desk-bar.floating #deskInput { max-height: 380px; }
+  #deskInput:focus {
+    border-color: #38bdf8;
+  }
+  #deskInput::placeholder {
+    color: #64748b;
+  }
+  .desk-btn {
+    padding: 9px 12px;
+    border-radius: 7px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid #2d3548;
+    background: #1e2433;
+    color: #94a3b8;
+    transition: all 0.12s ease;
+    white-space: nowrap;
+  }
+  .desk-btn:hover { background: #2c3549; color: #e2e8f0; }
+  .desk-btn.active {
+    background: #0284c7;
+    color: #ffffff;
+    border-color: #38bdf8;
+  }
+  #deskSendBtn {
+    background: #2563eb;
+    color: #ffffff;
+    border-color: #3b82f6;
+    padding: 9px 16px;
+  }
+  #deskSendBtn:hover { background: #1d4ed8; }
+
   .sidebar-help {
     margin-top: auto;
     font-size: 0.70rem;
@@ -232,6 +568,308 @@
     padding-top: 8px;
     border-top: 1px solid #262a36;
   }
+
+  /* Persistent Memory Modal (Tier 1 Core Profile + Distillation Review) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 7, 12, 0.78);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 18px;
+  }
+  .modal-backdrop.open {
+    display: flex;
+  }
+  .modal-card {
+    width: 100%;
+    max-width: 760px;
+    max-height: 88vh;
+    background: #141824;
+    border: 1px solid #2b3346;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  }
+  .modal-header {
+    padding: 14px 18px;
+    background: #181d2c;
+    border-bottom: 1px solid #262d3f;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .modal-title-wrap h3 {
+    font-size: 0.98rem;
+    color: #f1f5f9;
+    font-weight: 700;
+  }
+  .modal-subtitle {
+    font-size: 0.72rem;
+    color: #94a3b8;
+    margin-top: 2px;
+  }
+  .modal-close {
+    background: transparent;
+    border: 1px solid #334155;
+    color: #94a3b8;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    line-height: 1;
+  }
+  .modal-close:hover { background: #263042; color: #f8fafc; }
+
+  .budget-strip {
+    padding: 10px 18px;
+    background: #10141f;
+    border-bottom: 1px solid #23293a;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .budget-bar-bg {
+    width: 100%;
+    height: 6px;
+    background: #1e2433;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .budget-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: #14b8a6;
+    transition: width 0.2s ease, background 0.2s ease;
+  }
+  .budget-bar-fill.warn { background: #f59e0b; }
+  .budget-bar-fill.over { background: #ef4444; }
+
+  .modal-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .mem-box {
+    background: #0f131d;
+    border: 1px solid #252c3d;
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mem-box.distill-box {
+    border-color: #0f766e;
+    background: #0e191c;
+    display: none;
+  }
+  .mem-box.distill-box.visible { display: flex; }
+  .mem-box-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .mem-box-title {
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #94a3b8;
+    font-weight: 700;
+  }
+  .mem-box.distill-box .mem-box-title { color: #2dd4bf; }
+
+  .mem-form-row {
+    display: grid;
+    grid-template-columns: 120px 140px 1fr auto;
+    gap: 6px;
+    align-items: center;
+  }
+  .mem-input, .mem-select {
+    background: #161b28;
+    color: #e2e8f0;
+    border: 1px solid #2d3548;
+    border-radius: 6px;
+    padding: 7px 8px;
+    font-family: inherit;
+    font-size: 0.78rem;
+    outline: none;
+    min-width: 0;
+  }
+  .mem-input:focus, .mem-select:focus { border-color: #2dd4bf; }
+
+  .mem-mini-btn {
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: #e2e8f0;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mem-mini-btn:hover { background: #334155; }
+  .mem-mini-btn.primary { background: #0f766e; border-color: #14b8a6; color: #ffffff; }
+  .mem-mini-btn.primary:hover { background: #115e59; }
+  .mem-mini-btn.danger { background: #3f181c; border-color: #991b1b; color: #fca5a5; }
+  .mem-mini-btn.danger:hover { background: #7f1d1d; color: #ffffff; }
+  .mem-mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .profile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .profile-row {
+    display: grid;
+    grid-template-columns: 92px 130px 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+    background: #151a26;
+    border: 1px solid #242c3e;
+    border-radius: 6px;
+    font-size: 0.79rem;
+  }
+  .cat-pill {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 0.69rem;
+    font-weight: 700;
+    background: #1e293b;
+    color: #38bdf8;
+    text-align: center;
+    text-transform: lowercase;
+  }
+  .src-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 0.65rem;
+    background: #1e2433;
+    color: #64748b;
+  }
+  .fact-key-cell {
+    color: #cbd5e1;
+    font-family: Consolas, monospace;
+    font-weight: 600;
+    word-break: break-word;
+  }
+  .fact-val-cell {
+    color: #e2e8f0;
+    word-break: break-word;
+    line-height: 1.35;
+  }
+  .row-actions {
+    display: flex;
+    gap: 4px;
+  }
+  .empty-note {
+    font-size: 0.78rem;
+    color: #64748b;
+    padding: 10px 4px;
+    line-height: 1.45;
+  }
+
+  .proposal-card {
+    background: #131c24;
+    border: 1px solid #233742;
+    border-radius: 6px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .proposal-top {
+    display: grid;
+    grid-template-columns: 20px 64px 110px 130px 1fr;
+    gap: 6px;
+    align-items: center;
+  }
+  .action-badge {
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .action-badge.new { background: #0f766e; color: #ccfbf1; }
+  .action-badge.update { background: #854d0e; color: #fef08a; }
+  .action-badge.delete { background: #7f1d1d; color: #fecaca; }
+  .proposal-meta {
+    font-size: 0.71rem;
+    color: #94a3b8;
+    padding-left: 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .proposal-diff {
+    color: #fbbf24;
+    font-family: Consolas, monospace;
+  }
+  .distill-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .modal-footer {
+    padding: 10px 18px;
+    background: #181d2c;
+    border-top: 1px solid #262d3f;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.72rem;
+    color: #64748b;
+  }
+  .modal-footer-btns {
+    display: flex;
+    gap: 8px;
+  }
+  #memoryFeedback {
+    font-size: 0.75rem;
+    color: #2dd4bf;
+    min-height: 16px;
+  }
+  #memoryFeedback.err { color: #f87171; }
+
+.vault-thumb-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:8px; width:100%; }
+.vault-thumb-card { background:#0f172a; border:1px solid #334155; border-radius:8px; overflow:hidden; cursor:pointer; }
+.vault-thumb-card:hover { border-color:#38bdf8; transform:translateY(-1px); }
+.vault-thumb-card img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#020617; }
+.vault-thumb-cap { font-size:0.68rem; color:#cbd5e1; padding:4px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.vault-row.clickable { cursor:pointer; }
+.vault-row.clickable:hover { border-color:#38bdf8; background:rgba(56,189,248,0.08); }
+.chat-media-strip { display:grid; grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:7px; margin:8px 0 4px; }
+.chat-doc-chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px; }
+.chat-doc-chip { font-size:0.72rem; padding:3px 8px; border-radius:6px; border:1px solid #334155; background:#0f172a; color:#7dd3fc; cursor:pointer; }
+.chat-doc-chip:hover { border-color:#38bdf8; background:#1e293b; }
+#vaultViewerModal { z-index:2100; }
+#vaultViewerModal .modal-card { max-width:960px; width:94vw; max-height:92vh; }
+.viewer-stage { display:flex; flex-direction:column; gap:10px; align-items:center; }
+.viewer-stage img { max-width:100%; max-height:60vh; object-fit:contain; border-radius:8px; background:#020617; }
+.viewer-stage video { max-width:100%; max-height:66vh; width:100%; border-radius:8px; background:#000; }
+.viewer-stage iframe { width:100%; height:68vh; border:1px solid #334155; border-radius:8px; background:#fff; }
+.viewer-text { width:100%; max-height:62vh; overflow:auto; white-space:pre-wrap; word-break:break-word; font-family:Consolas,monospace; font-size:0.8rem; color:#e2e8f0; background:#0b1120; border:1px solid #334155; border-radius:8px; padding:12px; }
 </style>
 </head>
 <body>
@@ -258,6 +896,13 @@
     </div>
     <input id="vadSlider" type="range" min="0.010" max="0.080" step="0.002" value="0.028">
   </div>
+  <div class="slider-row">
+    <div class="meta-line">
+      <span>Pause Delay:</span>
+      <strong id="silence-val">1.8s</strong>
+    </div>
+    <input id="silenceSlider" type="range" min="800" max="5000" step="200" value="1800">
+  </div>
 
   <div class="section-label">Barge-In Mode</div>
   <div class="seg-group two-col" id="bargein-selector">
@@ -272,12 +917,55 @@
     <button type="button" class="control-btn seg-btn" data-mode="deep">Deep</button>
   </div>
 
+  <div class="section-label">Role Lens</div>
+  <div class="seg-group two-col" id="lens-selector">
+    <button type="button" class="control-btn seg-btn active" data-lens="observer" title="Check-ins, health, everyday conversation, and grounded outside perspective.">Observer</button>
+    <button type="button" class="control-btn seg-btn" data-lens="analyst" title="Scholarly research, writing, science, policy, and rigorous critique.">Analyst</button>
+    <button type="button" class="control-btn seg-btn" data-lens="sparring" title="Direct intellectual pushback, counter-arguments, and stress-testing ideas.">Sparring</button>
+    <button type="button" class="control-btn seg-btn" data-lens="utility" title="Minimum words, fast facts, and straight telemetry readouts.">Utility</button>
+    <button type="button" class="control-btn seg-btn" data-lens="custom" title="Per-session custom role prompt (leave blank for neutral pass-through).">Custom</button>
+  </div>
+  <div id="custom-lens-panel" class="custom-lens-panel">
+    <textarea id="customLensPrompt" rows="3" maxlength="2000" placeholder="Blank = neutral pass-through. Or type a per-session role..."></textarea>
+    <div class="custom-temp-row">
+      <span>Temp: <strong id="customTempVal">0.70</strong></span>
+      <button type="button" id="clearCustomPromptBtn" class="mini-clear-btn" title="Clear custom prompt back to neutral">Clear</button>
+    </div>
+    <input type="range" id="customTempSlider" min="0.00" max="1.20" step="0.05" value="0.70" style="width:100%; accent-color:#2dd4bf; cursor:pointer;">
+  </div>
+
+  <div class="section-label">Prompt Layers</div>
+  <div class="seg-group two-col" id="layer-toggles">
+    <button type="button" id="toggleBaseBtn" class="control-btn seg-btn layer-toggle-btn on" title="Toggle Layer 1: Anti-sycophancy epistemic grounding (ON by default)">Base: ON</button>
+    <button type="button" id="toggleProfileBtn" class="control-btn seg-btn layer-toggle-btn on" title="Toggle Layer 2: Personal Core Profile injection &amp; tool writes (OFF = Guest / Clean-Room mode)">Profile: ON</button>
+  </div>
+
   <div class="section-label">Conversation Memory</div>
   <div class="meta-line">
     <span>Stored Turns:</span>
     <strong id="history-count">0</strong>
   </div>
   <button id="clearHistoryBtn" type="button" class="control-btn" style="padding: 6px;">Clear Context</button>
+
+  <div class="section-label">Persistent Memory</div>
+  <div class="meta-line" id="profile-meta-line" title="Tier 1 Core Profile facts injected into the system prompt">
+    <span>Core Profile:</span>
+    <strong id="profile-count">0</strong>
+  </div>
+  <div class="seg-group two-col">
+    <button id="openMemoryBtn" type="button" class="control-btn" style="padding: 6px;" title="Inspect, add, edit, or delete Tier 1 Core Profile entries">Profile</button>
+    <button id="distillSessionBtn" type="button" class="control-btn btn-teal" style="padding: 6px;" title="Review proposed Core Profile updates extracted from this session">Distill</button>
+  </div>
+
+  <div class="section-label">Data Vault</div>
+  <div class="meta-line" id="vault-meta-line" title="Local FTS5 scholarly &amp; personal document archive">
+    <span>Vault Docs:</span>
+    <strong id="vault-count">0</strong>
+  </div>
+  <div class="seg-group two-col">
+    <button id="openVaultBtn" type="button" class="control-btn" style="padding: 6px;" title="Browse collections, test BM25 search, and inspect OCR/Vision/ASR queues">Vault</button>
+    <button id="reindexVaultBtn" type="button" class="control-btn btn-teal" style="padding: 6px;" title="Incremental scan of V:\Vault_Docs into SQLite FTS5">Re-index</button>
+  </div>
 
   <div class="section-label">Multimodal Feed</div>
   <div class="seg-group two-col">
@@ -290,7 +978,8 @@
   <div class="sidebar-help">
     <strong>Controls:</strong><br>
     • <strong>Space:</strong> Mute / Unmute Mic<br>
-    • <strong>Esc:</strong> Interrupt AI speech<br>
+    • <strong>Esc:</strong> Interrupt / Close Modal<br>
+    • <strong>Enter:</strong> Send Desk message<br>
     • Yellow tick = VAD gate
   </div>
 </div>
@@ -299,13 +988,183 @@
   <div id="transcript-container">
     <div class="msg-bubble assistant">
       <span class="msg-time">System</span>
-      Session ready. Click "Unmute Mic" or press Space to begin.
+      Session ready. Click "Unmute Mic", press Space, or type below in Desk Mode.
+    </div>
+  </div>
+
+  <div id="voice-scope-wrap" title="Live Voice Oscilloscope (Green = Mic, Amber = Pause Grace, Indigo = Thinking, Cyan = TTS)">
+    <canvas id="voiceScope" height="34"></canvas>
+  </div>
+  <div id="desk-bar">
+    <div id="desk-drag-handle">
+      <span>&#x2630; Desk Composer (drag to move)</span>
+      <span style="font-size:0.68rem;color:#64748b">Corner to resize</span>
+    </div>
+    <div class="desk-row">
+      <textarea id="deskInput" rows="1" placeholder="Desk Mode &mdash; type a message (Enter to send, Shift+Enter for newline)..."></textarea>
+      <button id="deskFloatBtn" type="button" class="desk-btn" title="Float or dock the Desk Mode composer">Float</button>
+      <button id="deskSpeakBtn" type="button" class="desk-btn" title="Toggle spoken TTS output for typed Desk Mode replies">Speak: Off</button>
+      <button id="deskSendBtn" type="button" class="desk-btn">Send</button>
+    </div>
+  </div>
+</div>
+
+<!-- Tier 1 Core Profile & Session Distillation Review Modal -->
+<div id="vaultModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="vaultModalTitle">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title-wrap">
+        <h3 id="vaultModalTitle">Local Data Vault &mdash; Hybrid Search &amp; Media Viewer</h3>
+        <div class="modal-subtitle" id="vaultDocsRootLabel">Raw archive: V:\Vault_Docs &bull; Index: V:\vault\vault.db</div>
+      </div>
+      <button id="closeVaultModalBtn" type="button" class="modal-close" title="Close (Esc)">&#10005;</button>
+    </div>
+
+    <div class="budget-strip">
+      <div class="meta-line">
+        <span id="vaultStatsLabel">0 docs &bull; 0 indexed &bull; 0 chunks</span>
+        <span id="vaultFeedback"></span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+        <button id="modalVaultRefreshBtn" type="button" class="control-btn" style="padding:5px 10px; width:auto;">Refresh</button>
+        <button id="modalVaultReindexBtn" type="button" class="control-btn btn-teal" style="padding:5px 10px; width:auto;">Incremental Re-index</button>
+        <select id="vaultEnrichKind" class="mem-select" style="padding:4px 8px; font-size:0.74rem;" title="Choose background enrichment queue">
+          <option value="all">All (CPU OCR &rarr; Media)</option>
+          <option value="ocr">CPU OCR Only (0 VRAM)</option>
+          <option value="embed">CPU Embed Only (0 VRAM)</option>
+          <option value="asr">ASR Only (LFM3)</option>
+          <option value="vision">Vision Only (LFM3)</option>
+        </select>
+        <button id="modalVaultEnrichBtn" type="button" class="control-btn" style="padding:5px 10px; width:auto; background:#4c1d95; border-color:#8b5cf6;" title="Continuous background worker (CPU OCR + yielding LFM3 media; pauses automatically on live turns)">Start Background Enrich</button>
+        <button id="modalVaultEnrichStopBtn" type="button" class="control-btn" style="padding:5px 10px; width:auto; background:#991b1b; border-color:#ef4444; display:none;">Stop</button>
+      </div>
+      <div id="vaultEnrichStatus" class="vault-row-meta" style="margin-top:5px; display:none;"></div>
+    </div>
+
+    <div class="modal-body">
+      <div class="mem-box">
+        <div class="mem-box-header">
+          <span class="mem-box-title">Quick Hybrid Search (BM25 + Semantic RRF)</span>
+        </div>
+        <div class="vault-search-row">
+          <input id="vaultSearchInput" type="text" placeholder="Search photos, docs, EXIF dates, folders...">
+          <select id="vaultSearchCol">
+            <option value="">All collections</option>
+          </select>
+          <select id="vaultSearchMedia" class="mem-select" style="padding:5px 7px;font-size:0.75rem;"><option value="">All types</option><option value="image">Photos</option><option value="video">Videos</option><option value="document">Docs</option></select><button id="vaultSearchBtn" type="button" class="control-btn btn-teal" style="width:auto; padding:6px 12px;">Search</button>
+        </div>
+        <div id="vaultSearchResults" class="vault-list" style="margin-top:6px; display:none;"></div>
+      </div>
+
+      <div class="mem-box">
+        <div class="mem-box-header">
+          <span class="mem-box-title">Collections &amp; Document Catalog</span>
+        </div>
+        <div id="vaultCollectionsList" class="vault-cols-wrap"></div>
+        <div id="vaultStatusTabs" class="vault-tabs">
+          <button type="button" class="vault-tab-btn active" data-status="">All</button>
+          <button type="button" class="vault-tab-btn" data-status="indexed">Indexed</button>
+          <button type="button" class="vault-tab-btn" data-status="needs_ocr">OCR Queue</button>
+          <button type="button" class="vault-tab-btn" data-status="needs_vision">Vision Queue</button>
+          <button type="button" class="vault-tab-btn" data-status="needs_asr">ASR Queue</button>
+          <button type="button" class="vault-tab-btn" data-status="metadata_only">Metadata</button>
+          <button type="button" class="vault-tab-btn" data-status="error">Errors</button><select id="vaultBrowseMedia" class="mem-select" style="margin-left:auto;padding:3px 7px;font-size:0.72rem;"><option value="">All media</option><option value="image">Photos grid</option><option value="video">Videos</option><option value="document">Documents</option></select>
+        </div>
+        <div id="vaultDocsList" class="vault-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="vaultViewerModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title-wrap">
+        <h3 id="vaultViewerTitle">Data Vault Viewer</h3>
+        <div class="modal-subtitle" id="vaultViewerSub"></div>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <a id="vaultViewerRawBtn" class="control-btn" style="width:auto;padding:4px 10px;text-decoration:none;font-size:0.75rem;" target="_blank" rel="noopener">Open Raw</a>
+        <a id="vaultViewerDlBtn" class="control-btn btn-teal" style="width:auto;padding:4px 10px;text-decoration:none;font-size:0.75rem;">Download</a>
+        <button id="closeVaultViewerBtn" type="button" class="modal-close" title="Close (Esc)">&#10005;</button>
+      </div>
+    </div>
+    <div class="modal-body"><div id="vaultViewerBody" class="viewer-stage"></div></div>
+  </div>
+</div>
+
+<div id="memoryModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="memoryModalTitle">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title-wrap">
+        <h3 id="memoryModalTitle">Persistent Memory — Tier 1 Core Profile</h3>
+        <div class="modal-subtitle">Slow-changing personal background injected after epistemic rules (KV-prefix safe).</div>
+      </div>
+      <button id="closeMemoryModalBtn" type="button" class="modal-close" title="Close (Esc)">✕</button>
+    </div>
+
+    <div class="budget-strip">
+      <div class="meta-line">
+        <span id="memoryBudgetLabel">0 entries • 0 / 1400 chars (~0 tok)</span>
+        <span id="memoryFeedback"></span>
+      </div>
+      <div class="budget-bar-bg">
+        <div id="memoryBudgetFill" class="budget-bar-fill"></div>
+      </div>
+    </div>
+
+    <div class="modal-body">
+      <div id="distillReviewBox" class="mem-box distill-box">
+        <div class="mem-box-header">
+          <span class="mem-box-title">Session Distillation — Review & Approve</span>
+          <span id="distillMeta" class="modal-subtitle"></span>
+        </div>
+        <div id="distillProposalsList" class="profile-list"></div>
+        <div id="distillActionsBar" class="distill-actions">
+          <button id="discardDistillBtn" type="button" class="mem-mini-btn">Discard</button>
+          <button id="approveDistillBtn" type="button" class="mem-mini-btn primary">Save Checked</button>
+        </div>
+      </div>
+
+      <div class="mem-box">
+        <div class="mem-box-header">
+          <span class="mem-box-title">Add or Update Entry</span>
+          <span class="modal-subtitle">Same category + key updates in place</span>
+        </div>
+        <div class="mem-form-row">
+          <select id="memCatInput" class="mem-select"></select>
+          <input id="memKeyInput" class="mem-input" type="text" maxlength="48" placeholder="fact_key (e.g. name)">
+          <input id="memValInput" class="mem-input" type="text" maxlength="240" placeholder="Concise durable fact...">
+          <button id="memSaveBtn" type="button" class="mem-mini-btn primary">Save</button>
+        </div>
+      </div>
+
+      <div class="mem-box">
+        <div class="mem-box-header">
+          <span class="mem-box-title">Stored Core Profile</span>
+          <span id="memEntriesCountLabel" class="modal-subtitle">0 entries</span>
+        </div>
+        <div id="profileEntriesList" class="profile-list">
+          <div class="empty-note">Loading profile...</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <span id="memoryDbPathLabel">V:\memory\memory.db</span>
+      <div class="modal-footer-btns">
+        <button id="modalRefreshBtn" type="button" class="mem-mini-btn">Refresh</button>
+        <button id="modalDistillBtn" type="button" class="mem-mini-btn primary">Distill Current Session</button>
+      </div>
     </div>
   </div>
 </div>
 
 <script>
-const SILENCE_DURATION_MS = 1000;      // Pause before turn commit
+let silenceDurationMs = parseInt(localStorage.getItem("lfm3_silence_ms") || "1800", 10);
+if (Number.isNaN(silenceDurationMs) || silenceDurationMs < 800 || silenceDurationMs > 5000) silenceDurationMs = 1800;
+let silenceStartedAt = 0;
+let lastMicRms = 0;
 const MIN_UTTERANCE_MS = 480;          // Ignore short clicks/coughs
 const BARGE_IN_TRIGGER_MS = 350;       // Sustained speech required to interrupt
 const BARGE_IN_MULTIPLIER = 2.2;       // Voice barge-in requires stronger signal than ambient VAD
@@ -313,6 +1172,11 @@ const BARGE_IN_MIN_RMS = 0.055;        // Hard floor for acoustic barge-in
 const MUTE_DEBOUNCE_MS = 350;
 const MAX_DOM_BUBBLES = 80;
 const RECONNECT_DELAY_MS = 3000;
+
+const DEFAULT_MEMORY_CATEGORIES = [
+  "identity", "location", "family", "work", "health",
+  "routines", "interests", "preferences", "general"
+];
 
 const MIC_WORKLET_CODE = `
 class Lfm3MicProcessor extends AudioWorkletProcessor {
@@ -358,6 +1222,8 @@ if (Number.isNaN(vadThreshold) || vadThreshold < 0.010 || vadThreshold > 0.080) 
   vadThreshold = 0.028;
 }
 
+let deskSpeakReply = localStorage.getItem("lfm3_desk_speak") === "1";
+
 let ws = null;
 let reconnectTimer = null;
 let audioCtx = null;
@@ -369,6 +1235,7 @@ let silentGainNode = null;
 
 // Playback graph (gapless timeline + click-free GainNode fade)
 let playbackGainNode = null;
+let playbackAnalyser = null;
 let activeSourceNodes = new Set();
 let nextPlayTime = 0;
 let isPlayingAudio = false;
@@ -384,7 +1251,15 @@ let muteDebounceUntil = 0;
 
 let bargeInMode = "voice";        // "voice" | "manual"
 let reasoningMode = "direct";     // Synced with backend session_info on connect
+let roleLens = "observer";        // Synced with backend session_info on connect
 let userSelectedMode = false;
+let userSelectedLens = false;
+let useEpistemicBase = sessionStorage.getItem("lfm3_use_base") !== "0";
+let useCoreProfile = sessionStorage.getItem("lfm3_use_profile") !== "0";
+let customLensPrompt = sessionStorage.getItem("lfm3_custom_prompt") || "";
+let customLensTemp = parseFloat(sessionStorage.getItem("lfm3_custom_temp") || "0.70");
+if (Number.isNaN(customLensTemp)) customLensTemp = 0.70;
+let customConfigTimer = null;
 
 // Deterministic interrupt / turn_id fencing
 let minAcceptedTurnId = 0;
@@ -393,9 +1268,26 @@ let awaitingInterruptAck = false;
 
 // Active DOM bubble refs (scoped cleanly to one turn)
 let activeTurnDomId = null;
+let activeTurnMode = reasoningMode;
+let activeTurnLens = roleLens;
 let currentThoughtContainer = null;
+let currentToolRow = null;
+let currentToolChips = new Map();
 let currentAssistantBubble = null;
 let currentAssistantTextSpan = null;
+
+// Persistent Memory modal & distillation state
+let memoryEnabled = true;
+let vaultEnabled = true;
+let vaultReindexing = false;
+let vaultSelectedCollection = "";
+let vaultSelectedStatus = "";
+let vaultEnrichPollTimer = null;
+let vaultEnrichWasRunning = false;
+let memoryCategories = [...DEFAULT_MEMORY_CATEGORIES];
+let currentDistillReqId = 0;
+let distillInFlight = false;
+let pendingProposalRows = [];
 
 // Video capture state
 let activeVideoStream = null;
@@ -415,12 +1307,1012 @@ function syncVadUi() {
   if (mark) mark.style.left = Math.min(98, Math.round(vadThreshold * 500)) + "%";
 }
 
+function syncSilenceUi() {
+  const sl = document.getElementById("silenceSlider");
+  const lb = document.getElementById("silence-val");
+  if (sl) sl.value = String(silenceDurationMs);
+  if (lb) lb.textContent = (silenceDurationMs / 1000).toFixed(1) + "s";
+}
+
+function syncDeskSpeakUi() {
+  const btn = document.getElementById("deskSpeakBtn");
+  if (!btn) return;
+  btn.textContent = deskSpeakReply ? "Speak: On" : "Speak: Off";
+  btn.classList.toggle("active", deskSpeakReply);
+}
+
 function syncReasoningModeUi(mode) {
   if (!mode) return;
   reasoningMode = mode;
   document.querySelectorAll("#reasoning-selector .seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.mode === mode);
   });
+}
+
+function getSessionConfigPayload() {
+  return {
+    reasoning_mode: reasoningMode,
+    role_lens: roleLens,
+    use_epistemic_base: useEpistemicBase,
+    use_core_profile: useCoreProfile,
+    custom_lens_prompt: customLensPrompt,
+    custom_lens_temperature: customLensTemp,
+  };
+}
+
+function pushSessionConfig() {
+  ensureSocket(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "set_config", ...getSessionConfigPayload() }));
+    }
+  });
+}
+
+function scheduleCustomConfigPush(delayMs = 250) {
+  if (customConfigTimer) clearTimeout(customConfigTimer);
+  customConfigTimer = setTimeout(() => {
+    customConfigTimer = null;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "set_config", ...getSessionConfigPayload() }));
+    }
+  }, delayMs);
+}
+
+function syncCustomAndLayerUi() {
+  const panel = document.getElementById("custom-lens-panel");
+  if (panel) panel.classList.toggle("visible", roleLens === "custom");
+
+  const promptEl = document.getElementById("customLensPrompt");
+  if (promptEl && document.activeElement !== promptEl) {
+    promptEl.value = customLensPrompt;
+  }
+  const sliderEl = document.getElementById("customTempSlider");
+  if (sliderEl) sliderEl.value = customLensTemp.toFixed(2);
+  const valEl = document.getElementById("customTempVal");
+  if (valEl) valEl.textContent = customLensTemp.toFixed(2);
+
+  const baseBtn = document.getElementById("toggleBaseBtn");
+  if (baseBtn) {
+    baseBtn.textContent = useEpistemicBase ? "Base: ON" : "Base: OFF";
+    baseBtn.classList.toggle("on", useEpistemicBase);
+    baseBtn.classList.toggle("off", !useEpistemicBase);
+  }
+  const profBtn = document.getElementById("toggleProfileBtn");
+  if (profBtn) {
+    profBtn.textContent = useCoreProfile ? "Profile: ON" : "Profile: OFF";
+    profBtn.classList.toggle("on", useCoreProfile);
+    profBtn.classList.toggle("off", !useCoreProfile);
+  }
+  const profLine = document.getElementById("profile-meta-line");
+  if (profLine) {
+    profLine.classList.toggle("paused", !useCoreProfile);
+    profLine.title = useCoreProfile
+      ? "Tier 1 Core Profile facts injected into the system prompt"
+      : "Core Profile paused for this session (Guest / Clean-Room mode: injection and tool writes disabled)";
+  }
+}
+
+function selectRoleLens(lensName, btnEl) {
+  if (btnEl) btnEl.blur();
+  userSelectedLens = true;
+  syncRoleLensUi(lensName);
+  pushSessionConfig();
+}
+
+function syncRoleLensUi(lens, availableLenses) {
+  if (Array.isArray(availableLenses) && availableLenses.length > 0) {
+    const container = document.getElementById("lens-selector");
+    if (container) {
+      const existing = Array.from(container.querySelectorAll(".seg-btn")).map((b) => b.dataset.lens);
+      const incoming = availableLenses.map((l) => l.name);
+      if (existing.join(",") !== incoming.join(",")) {
+        container.innerHTML = "";
+        for (const item of availableLenses) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "control-btn seg-btn";
+          btn.dataset.lens = item.name;
+          btn.textContent = item.label || item.name;
+          if (item.description) btn.title = item.description;
+          btn.addEventListener("click", () => selectRoleLens(item.name, btn));
+          container.appendChild(btn);
+        }
+      } else {
+        for (const item of availableLenses) {
+          const btn = container.querySelector(`[data-lens="${item.name}"]`);
+          if (btn && item.description) btn.title = item.description;
+        }
+      }
+    }
+  }
+  if (!lens) return;
+  roleLens = lens;
+  document.querySelectorAll("#lens-selector .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.lens === lens);
+  });
+  syncCustomAndLayerUi();
+}
+
+function syncMemoryBadge(stats) {
+  if (!stats) return;
+  if (typeof stats.enabled === "boolean") {
+    memoryEnabled = stats.enabled;
+  }
+  const countEl = document.getElementById("profile-count");
+  const metaLine = document.getElementById("profile-meta-line");
+  const openBtn = document.getElementById("openMemoryBtn");
+  const distillBtn = document.getElementById("distillSessionBtn");
+
+  const total = typeof stats.total_entries === "number" ? stats.total_entries : 0;
+  const rendered = typeof stats.rendered_chars === "number" ? stats.rendered_chars : 0;
+  const maxChars = typeof stats.max_chars === "number" ? stats.max_chars : 1400;
+  const approxTok = typeof stats.approx_tokens === "number" ? stats.approx_tokens : 0;
+
+  if (countEl) {
+    countEl.textContent = memoryEnabled ? String(total) : "Off";
+  }
+  if (metaLine) {
+    metaLine.title = memoryEnabled
+      ? `Core Profile: ${total} entries (${rendered}/${maxChars} chars, ~${approxTok} tok)`
+      : "Persistent memory disabled in config.toml";
+  }
+  if (openBtn) openBtn.disabled = !memoryEnabled;
+  if (distillBtn) distillBtn.disabled = !memoryEnabled || distillInFlight;
+
+  const budgetLabel = document.getElementById("memoryBudgetLabel");
+  const budgetFill = document.getElementById("memoryBudgetFill");
+  const dbLabel = document.getElementById("memoryDbPathLabel");
+  if (budgetLabel) {
+    const truncTag = stats.truncated ? " [TRUNCATED]" : "";
+    budgetLabel.textContent = `${total} entries • ${rendered} / ${maxChars} chars (~${approxTok} tok)${truncTag}`;
+  }
+  if (budgetFill) {
+    const pct = maxChars > 0 ? Math.min(100, Math.round((rendered / maxChars) * 100)) : 0;
+    budgetFill.style.width = pct + "%";
+    budgetFill.classList.remove("warn", "over");
+    if (stats.truncated || pct >= 98) {
+      budgetFill.classList.add("over");
+    } else if (pct >= 78) {
+      budgetFill.classList.add("warn");
+    }
+  }
+  if (dbLabel && stats.db_path) {
+    dbLabel.textContent = stats.db_path;
+  }
+}
+
+function isMemoryModalOpen() {
+  const modal = document.getElementById("memoryModal");
+  return Boolean(modal && modal.classList.contains("open"));
+}
+
+function setMemoryFeedback(msg, isError = false) {
+  const el = document.getElementById("memoryFeedback");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("err", Boolean(isError));
+}
+
+function populateCategorySelect(selectEl, selectedVal) {
+  if (!selectEl) return;
+  selectEl.innerHTML = "";
+  for (const cat of memoryCategories) {
+    const opt = document.createElement("option");
+    opt.value = cat;
+    opt.textContent = cat;
+    if (cat === selectedVal) opt.selected = true;
+    selectEl.appendChild(opt);
+  }
+}
+
+function renderProfileEntries(entries) {
+  const list = document.getElementById("profileEntriesList");
+  const countLabel = document.getElementById("memEntriesCountLabel");
+  if (countLabel) {
+    countLabel.textContent = `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`;
+  }
+  if (!list) return;
+  list.innerHTML = "";
+
+  if (!entries || entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-note";
+    empty.textContent = "No Core Profile facts stored yet. Add entries above, ask CSVA to remember a personal detail, or click Distill after a conversation.";
+    list.appendChild(empty);
+    return;
+  }
+
+  for (const item of entries) {
+    const row = document.createElement("div");
+    row.className = "profile-row";
+
+    const catWrap = document.createElement("div");
+    const catPill = document.createElement("span");
+    catPill.className = "cat-pill";
+    catPill.textContent = item.category;
+    catWrap.appendChild(catPill);
+
+    const keyCell = document.createElement("div");
+    keyCell.className = "fact-key-cell";
+    keyCell.textContent = item.fact_key;
+
+    const valCell = document.createElement("div");
+    valCell.className = "fact-val-cell";
+    const valText = document.createElement("span");
+    valText.textContent = item.fact_value;
+    valCell.appendChild(valText);
+    if (item.source) {
+      const srcPill = document.createElement("span");
+      srcPill.className = "src-pill";
+      srcPill.textContent = item.source;
+      valCell.appendChild(srcPill);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "mem-mini-btn";
+    editBtn.textContent = "Edit";
+    editBtn.addEventListener("click", () => {
+      const catSel = document.getElementById("memCatInput");
+      const keyIn = document.getElementById("memKeyInput");
+      const valIn = document.getElementById("memValInput");
+      if (catSel) catSel.value = item.category;
+      if (keyIn) keyIn.value = item.fact_key;
+      if (valIn) {
+        valIn.value = item.fact_value;
+        valIn.focus();
+      }
+      setMemoryFeedback(`Editing ${item.category}/${item.fact_key}`);
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "mem-mini-btn danger";
+    delBtn.textContent = "Del";
+    delBtn.addEventListener("click", () => deleteProfileEntry(item.id, `${item.category}/${item.fact_key}`));
+
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+
+    row.appendChild(catWrap);
+    row.appendChild(keyCell);
+    row.appendChild(valCell);
+    row.appendChild(actions);
+    list.appendChild(row);
+  }
+}
+
+async function loadMemoryProfile() {
+  try {
+    const res = await fetch("/api/memory/profile");
+    const data = await res.json();
+    if (Array.isArray(data.categories) && data.categories.length > 0) {
+      memoryCategories = data.categories;
+    }
+    const catSel = document.getElementById("memCatInput");
+    const currentCat = catSel && catSel.value ? catSel.value : memoryCategories[0];
+    populateCategorySelect(catSel, currentCat);
+    syncMemoryBadge(data.stats || { enabled: data.enabled });
+    renderProfileEntries(data.entries || []);
+  } catch (err) {
+    setMemoryFeedback("Failed to load profile: " + err.message, true);
+  }
+}
+
+async function saveProfileEntry() {
+  const catSel = document.getElementById("memCatInput");
+  const keyIn = document.getElementById("memKeyInput");
+  const valIn = document.getElementById("memValInput");
+  const category = catSel ? catSel.value : "general";
+  const fact_key = keyIn ? keyIn.value.trim() : "";
+  const fact_value = valIn ? valIn.value.trim() : "";
+
+  if (!fact_key || !fact_value) {
+    setMemoryFeedback("Enter both a key and a value.", true);
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/memory/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category, fact_key, fact_value, source: "manual" }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      setMemoryFeedback(data.error || "Save failed.", true);
+      return;
+    }
+    if (keyIn) keyIn.value = "";
+    if (valIn) valIn.value = "";
+    syncMemoryBadge(data.stats);
+    renderProfileEntries(data.entries || []);
+    const act = data.result?.action || "saved";
+    setMemoryFeedback(`Entry ${act}.`);
+  } catch (err) {
+    setMemoryFeedback("Save error: " + err.message, true);
+  }
+}
+
+async function deleteProfileEntry(entryId, label) {
+  try {
+    const res = await fetch(`/api/memory/profile/${entryId}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!data.ok) {
+      setMemoryFeedback(data.error || "Delete failed.", true);
+      return;
+    }
+    syncMemoryBadge(data.stats);
+    renderProfileEntries(data.entries || []);
+    setMemoryFeedback(`Deleted ${label}.`);
+  } catch (err) {
+    setMemoryFeedback("Delete error: " + err.message, true);
+  }
+}
+
+function openMemoryModal() {
+  const modal = document.getElementById("memoryModal");
+  if (!modal) return;
+  modal.classList.add("open");
+  setMemoryFeedback("");
+  loadMemoryProfile();
+}
+
+function closeMemoryModal() {
+  const modal = document.getElementById("memoryModal");
+  if (!modal) return;
+  modal.classList.remove("open");
+}
+
+function hideDistillBox() {
+  const box = document.getElementById("distillReviewBox");
+  const list = document.getElementById("distillProposalsList");
+  if (box) box.classList.remove("visible");
+  if (list) list.innerHTML = "";
+  pendingProposalRows = [];
+}
+
+function renderDistillProposals(msg) {
+  const box = document.getElementById("distillReviewBox");
+  const meta = document.getElementById("distillMeta");
+  const list = document.getElementById("distillProposalsList");
+  const actionsBar = document.getElementById("distillActionsBar");
+  const approveBtn = document.getElementById("approveDistillBtn");
+  if (!box || !list) return;
+
+  box.classList.add("visible");
+  list.innerHTML = "";
+  pendingProposalRows = [];
+
+  if (!msg.ok) {
+    if (meta) meta.textContent = "Error";
+    const errDiv = document.createElement("div");
+    errDiv.className = "empty-note";
+    errDiv.style.color = "#fca5a5";
+    errDiv.textContent = msg.error || "Session distillation failed.";
+    list.appendChild(errDiv);
+    if (approveBtn) approveBtn.style.display = "none";
+    if (actionsBar) actionsBar.style.display = "flex";
+    return;
+  }
+
+  const proposals = Array.isArray(msg.proposals) ? msg.proposals : [];
+  const turnsN = typeof msg.turns_analyzed === "number" ? msg.turns_analyzed : 0;
+  const msStr = typeof msg.elapsed_ms === "number" ? ` • ${(msg.elapsed_ms / 1000).toFixed(2)}s` : "";
+  if (meta) meta.textContent = `Analyzed ${turnsN} turns${msStr}`;
+
+  if (proposals.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-note";
+    empty.textContent = msg.note || "No net-new or changed durable Core Profile facts detected in this session.";
+    list.appendChild(empty);
+    if (approveBtn) approveBtn.style.display = "none";
+    if (actionsBar) actionsBar.style.display = "flex";
+    return;
+  }
+
+  if (approveBtn) approveBtn.style.display = "inline-block";
+  if (actionsBar) actionsBar.style.display = "flex";
+
+  for (const prop of proposals) {
+    const card = document.createElement("div");
+    card.className = "proposal-card";
+
+    const top = document.createElement("div");
+    top.className = "proposal-top";
+
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = true;
+
+    const action = prop.action === "delete" ? "delete" : "upsert";
+    const badge = document.createElement("span");
+    badge.className = "action-badge " + (action === "delete" ? "delete" : (prop.existing_value ? "update" : "new"));
+    badge.textContent = action === "delete" ? "Delete" : (prop.existing_value ? "Update" : "New");
+
+    const catSel = document.createElement("select");
+    catSel.className = "mem-select";
+    populateCategorySelect(catSel, prop.category || "general");
+    if (action === "delete") catSel.disabled = true;
+
+    const keyIn = document.createElement("input");
+    keyIn.className = "mem-input";
+    keyIn.type = "text";
+    keyIn.maxLength = 48;
+    keyIn.value = prop.fact_key || "";
+    if (action === "delete") keyIn.disabled = true;
+
+    const valIn = document.createElement("input");
+    valIn.className = "mem-input";
+    valIn.type = "text";
+    valIn.maxLength = 240;
+    valIn.value = action === "delete" ? "(remove entry)" : (prop.fact_value || "");
+    if (action === "delete") valIn.disabled = true;
+
+    top.appendChild(chk);
+    top.appendChild(badge);
+    top.appendChild(catSel);
+    top.appendChild(keyIn);
+    top.appendChild(valIn);
+    card.appendChild(top);
+
+    const metaDiv = document.createElement("div");
+    metaDiv.className = "proposal-meta";
+    if (prop.existing_value) {
+      const diffLine = document.createElement("div");
+      diffLine.className = "proposal-diff";
+      diffLine.textContent = `Current: ${prop.existing_value}`;
+      metaDiv.appendChild(diffLine);
+    }
+    if (prop.reason) {
+      const reasonLine = document.createElement("div");
+      reasonLine.textContent = `Basis: ${prop.reason}`;
+      metaDiv.appendChild(reasonLine);
+    }
+    card.appendChild(metaDiv);
+    list.appendChild(card);
+
+    pendingProposalRows.push({ chk, action, catSel, keyIn, valIn });
+  }
+}
+
+function requestSessionDistill() {
+  if (!memoryEnabled) {
+    setMemoryFeedback("Persistent memory is disabled.", true);
+    return;
+  }
+  if (distillInFlight) return;
+
+  openMemoryModal();
+  const box = document.getElementById("distillReviewBox");
+  const meta = document.getElementById("distillMeta");
+  const list = document.getElementById("distillProposalsList");
+  const actionsBar = document.getElementById("distillActionsBar");
+  if (box) box.classList.add("visible");
+  if (meta) meta.textContent = "Running reasoner extraction...";
+  if (list) {
+    list.innerHTML = "";
+    const note = document.createElement("div");
+    note.className = "empty-note";
+    note.textContent = "Reviewing this session against your existing Core Profile...";
+    list.appendChild(note);
+  }
+  if (actionsBar) actionsBar.style.display = "none";
+
+  distillInFlight = true;
+  const distillBtn = document.getElementById("distillSessionBtn");
+  const modalDistillBtn = document.getElementById("modalDistillBtn");
+  if (distillBtn) distillBtn.disabled = true;
+  if (modalDistillBtn) modalDistillBtn.disabled = true;
+
+  currentDistillReqId += 1;
+  const reqId = currentDistillReqId;
+  ensureSocket(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "distill_session", req_id: reqId }));
+    } else {
+      distillInFlight = false;
+      if (distillBtn) distillBtn.disabled = !memoryEnabled;
+      if (modalDistillBtn) modalDistillBtn.disabled = false;
+      renderDistillProposals({ ok: false, error: "WebSocket is disconnected." });
+    }
+  });
+}
+
+async function commitApprovedDistill() {
+  const ops = [];
+  for (const row of pendingProposalRows) {
+    if (!row.chk.checked) continue;
+    const category = row.catSel.value;
+    const fact_key = row.keyIn.value.trim();
+    if (!fact_key) continue;
+    if (row.action === "delete") {
+      ops.push({ action: "delete", category, fact_key });
+    } else {
+      const fact_value = row.valIn.value.trim();
+      if (!fact_value) continue;
+      ops.push({ action: "upsert", category, fact_key, fact_value });
+    }
+  }
+
+  if (ops.length === 0) {
+    setMemoryFeedback("No checked items to save.", true);
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/memory/profile/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ operations: ops, source: "distill" }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      setMemoryFeedback(data.error || "Batch commit failed.", true);
+      return;
+    }
+    syncMemoryBadge(data.stats);
+    renderProfileEntries(data.entries || []);
+    hideDistillBox();
+    const b = data.batch || {};
+    const summary = `Saved: +${b.inserted || 0} new, ~${b.updated || 0} updated, -${b.deleted || 0} deleted.`;
+    setMemoryFeedback(summary);
+  } catch (err) {
+    setMemoryFeedback("Commit error: " + err.message, true);
+  }
+}
+
+function syncVaultBadge(stats) {
+  if (!stats) return;
+  if (typeof stats.enabled === "boolean") {
+    vaultEnabled = stats.enabled;
+  }
+  const countEl = document.getElementById("vault-count");
+  const metaLine = document.getElementById("vault-meta-line");
+  const openBtn = document.getElementById("openVaultBtn");
+  const reindexBtn = document.getElementById("reindexVaultBtn");
+
+  const indexed = typeof stats.indexed === "number" ? stats.indexed : 0;
+  const total = typeof stats.total_documents === "number" ? stats.total_documents : 0;
+  const chunks = typeof stats.total_chunks === "number" ? stats.total_chunks : 0;
+  const ocr = typeof stats.needs_ocr === "number" ? stats.needs_ocr : 0;
+  const vis = typeof stats.needs_vision === "number" ? stats.needs_vision : 0;
+  const asr = typeof stats.needs_asr === "number" ? stats.needs_asr : 0;
+  const queued = ocr + vis + asr;
+
+  if (countEl) {
+    countEl.textContent = vaultEnabled ? (queued > 0 ? `${indexed} (+${queued}q)` : String(indexed)) : "Off";
+  }
+  if (metaLine) {
+    metaLine.title = vaultEnabled
+      ? `Total: ${total} | Indexed: ${indexed} (${chunks} chunks) | Queues: OCR=${ocr}, Vision=${vis}, ASR=${asr}`
+      : "Local Data Vault is disabled in config.toml";
+  }
+  if (openBtn) openBtn.disabled = !vaultEnabled;
+  if (reindexBtn) reindexBtn.disabled = !vaultEnabled || vaultReindexing;
+
+  const emb = typeof stats.embedded_chunks === "number" ? stats.embedded_chunks : 0;
+  const statsLbl = document.getElementById("vaultStatsLabel");
+  if (statsLbl) {
+    statsLbl.textContent = `${total} docs | ${indexed} indexed (${chunks} chunks, ${emb} embedded) | OCR: ${ocr} | Vision: ${vis} | ASR: ${asr}`;
+  }
+  const rootLbl = document.getElementById("vaultDocsRootLabel");
+  if (rootLbl && stats.docs_root) {
+    rootLbl.textContent = `Raw archive: ${stats.docs_root} | Index: ${stats.db_path || "V:\\vault\\vault.db"}`;
+  }
+}
+
+function isVaultModalOpen() {
+  const modal = document.getElementById("vaultModal");
+  return Boolean(modal && modal.classList.contains("open"));
+}
+
+function setVaultFeedback(msg, isError = false) {
+  const el = document.getElementById("vaultFeedback");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.style.color = isError ? "#f87171" : "#5eead4";
+}
+
+function renderVaultCollections(collections) {
+  const wrap = document.getElementById("vaultCollectionsList");
+  const sel = document.getElementById("vaultSearchCol");
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">All collections</option>';
+    for (const c of collections || []) {
+      const opt = document.createElement("option");
+      opt.value = c.collection;
+      opt.textContent = `${c.collection} (${c.total_docs})`;
+      sel.appendChild(opt);
+    }
+    if (prev) sel.value = prev;
+  }
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  const allChip = document.createElement("button");
+  allChip.type = "button";
+  allChip.className = "vault-col-chip" + (vaultSelectedCollection === "" ? " active" : "");
+  allChip.textContent = "All Collections";
+  allChip.addEventListener("click", () => {
+    vaultSelectedCollection = "";
+    renderVaultCollections(collections);
+    loadVaultDocuments();
+  });
+  wrap.appendChild(allChip);
+
+  for (const c of collections || []) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "vault-col-chip" + (vaultSelectedCollection === c.collection ? " active" : "");
+    const qCnt = (c.needs_ocr || 0) + (c.needs_vision || 0) + (c.needs_asr || 0);
+    chip.textContent = qCnt > 0 ? `${c.collection}: ${c.indexed}/${c.total_docs} (+${qCnt}q)` : `${c.collection}: ${c.indexed}/${c.total_docs}`;
+    chip.title = `Indexed: ${c.indexed}, OCR: ${c.needs_ocr}, Vision: ${c.needs_vision}, ASR: ${c.needs_asr}, Chunks: ${c.total_chunks}`;
+    chip.addEventListener("click", () => {
+      vaultSelectedCollection = c.collection;
+      renderVaultCollections(collections);
+      loadVaultDocuments();
+    });
+    wrap.appendChild(chip);
+  }
+}
+
+const _V_IMG_RE = /\.(jpe?g|png|webp|gif|bmp|tiff?|heic)$/i;
+const _V_VID_RE = /\.(mp4|mov|webm|m4v|mkv|avi)$/i;
+function _mkVaultThumbCard(docId, label, tooltip) {
+  const c = document.createElement("div"); c.className = "vault-thumb-card"; c.title = tooltip || label || "";
+  const im = document.createElement("img"); im.loading = "lazy"; im.src = `/api/vault/file/${docId}?thumb=1`;
+  const cp = document.createElement("div"); cp.className = "vault-thumb-cap"; cp.textContent = label || `#${docId}`;
+  c.appendChild(im); c.appendChild(cp);
+  c.addEventListener("click", () => openVaultViewer(docId, label));
+  return c;
+}
+function closeVaultViewer() {
+  document.getElementById("vaultViewerModal")?.classList.remove("open");
+  const b = document.getElementById("vaultViewerBody"); if (b) b.innerHTML = "";
+}
+async function openVaultViewer(docId, fallbackTitle) {
+  const m = document.getElementById("vaultViewerModal"), b = document.getElementById("vaultViewerBody");
+  const t = document.getElementById("vaultViewerTitle"), sub = document.getElementById("vaultViewerSub");
+  if (!m || !b) return;
+  t.textContent = fallbackTitle || `Vault #${docId}`; sub.textContent = "Loading...";
+  b.innerHTML = '<div class="vault-row-meta">Loading preview...</div>';
+  document.getElementById("vaultViewerRawBtn").href = `/api/vault/file/${docId}`;
+  document.getElementById("vaultViewerDlBtn").href = `/api/vault/file/${docId}?download=1`;
+  m.classList.add("open");
+  try {
+    const data = await (await fetch(`/api/vault/preview/${docId}`)).json();
+    if (!data.ok) { b.textContent = data.error || "Unavailable"; return; }
+    const d = data.doc || {}, ext = String(d.ext || "").toLowerCase(), rp = String(d.rel_path || "");
+    t.textContent = d.title || rp.split(/[\\/]/).pop() || `#${docId}`;
+    sub.textContent = `[${d.collection || ""}] ${rp} (${ext || "file"})`; b.innerHTML = "";
+    if (_V_IMG_RE.test(ext) || _V_IMG_RE.test(rp)) {
+      const im = document.createElement("img"); im.src = `/api/vault/file/${docId}`; b.appendChild(im);
+      if (data.text) { const tx = document.createElement("div"); tx.className = "viewer-text"; tx.style.maxHeight = "22vh"; tx.textContent = data.text; b.appendChild(tx); }
+    } else if (_V_VID_RE.test(ext) || _V_VID_RE.test(rp)) {
+      const v = document.createElement("video"); v.controls = true; v.playsInline = true; v.src = `/api/vault/file/${docId}`; b.appendChild(v);
+      if (data.text) { const tx = document.createElement("div"); tx.className = "viewer-text"; tx.style.maxHeight = "18vh"; tx.textContent = data.text; b.appendChild(tx); }
+    } else if (ext === ".pdf" || ext === ".html" || ext === ".htm" || ext === ".xhtml") {
+      const f = document.createElement("iframe"); if (ext !== ".pdf") f.setAttribute("sandbox", ""); f.src = `/api/vault/file/${docId}`; b.appendChild(f);
+    } else {
+      const tx = document.createElement("div"); tx.className = "viewer-text"; tx.textContent = data.text || "(No text preview. Click Download above.)"; b.appendChild(tx);
+    }
+  } catch (err) { b.textContent = "Preview failed: " + err.message; }
+}
+function renderVaultDocuments(docs) {
+  const list = document.getElementById("vaultDocsList");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!docs || docs.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "vault-row-meta";
+    empty.style.padding = "8px";
+    empty.textContent = "No matching documents. Drop files into V:\\Vault_Docs\\<collection>\\ and click Re-index.";
+    list.appendChild(empty);
+    return;
+  }
+  if ((document.getElementById("vaultBrowseMedia")?.value || "") === "image") {
+    const g = document.createElement("div"); g.className = "vault-thumb-grid";
+    for (const d of docs) g.appendChild(_mkVaultThumbCard(d.doc_id, (d.rel_path || "").split(/[\\/]/).pop(), d.rel_path));
+    list.appendChild(g); return;
+  }
+  for (const d of docs) {
+    const row = document.createElement("div"); row.className = "vault-row clickable";
+    row.addEventListener("click", () => openVaultViewer(d.doc_id, d.title || d.rel_path));
+    const top = document.createElement("div");
+    top.className = "vault-row-top";
+    const pathEl = document.createElement("span");
+    pathEl.className = "vault-row-path";
+    pathEl.textContent = `[${d.collection}] ${d.rel_path}`;
+    const pill = document.createElement("span");
+    pill.className = `vault-pill ${d.parse_status || "metadata_only"}`;
+    pill.textContent = (d.parse_status || "").replace("_", " ");
+    top.appendChild(pathEl);
+    top.appendChild(pill);
+
+    const meta = document.createElement("div");
+    meta.className = "vault-row-meta";
+    const pg = d.page_count ? `${d.page_count}p | ` : "";
+    const kb = d.file_size ? `${(d.file_size / 1024).toFixed(1)} KB | ` : "";
+    meta.textContent = `${pg}${d.chunk_count || 0} chunks | ${kb}${d.parse_note || ""}`;
+
+    row.appendChild(top);
+    row.appendChild(meta);
+    list.appendChild(row);
+  }
+}
+
+async function loadVaultOverview() {
+  try {
+    const res = await fetch("/api/vault/overview");
+    const data = await res.json();
+    vaultReindexing = Boolean(data.reindexing);
+    syncVaultBadge(data.stats || { enabled: data.enabled });
+    renderVaultCollections(data.collections || []);
+    await loadVaultDocuments();
+  } catch (err) {
+    setVaultFeedback("Failed to load vault: " + err.message, true);
+  }
+}
+
+async function loadVaultDocuments() {
+  try {
+    const params = new URLSearchParams();
+    if (vaultSelectedCollection) params.set("collection", vaultSelectedCollection);
+    if (vaultSelectedStatus) params.set("parse_status", vaultSelectedStatus);
+    const bM = document.getElementById("vaultBrowseMedia")?.value || "";
+    if (bM) params.set("media_type", bM);
+    params.set("limit", "150");
+    const res = await fetch(`/api/vault/documents?${params.toString()}`);
+    const data = await res.json();
+    renderVaultDocuments(data.documents || []);
+  } catch (err) {
+    setVaultFeedback("Failed to load documents: " + err.message, true);
+  }
+}
+
+async function runVaultSearch() {
+  const input = document.getElementById("vaultSearchInput");
+  const colSel = document.getElementById("vaultSearchCol");
+  const box = document.getElementById("vaultSearchResults");
+  const q = input ? input.value.trim() : "";
+  if (!box) return;
+  if (!q) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  box.style.display = "flex";
+  box.innerHTML = '<div class="vault-row-meta" style="padding:6px;">Searching...</div>';
+  try {
+    const mS = document.getElementById("vaultSearchMedia");
+    const params = new URLSearchParams({ q, limit: mS && mS.value === "image" ? "16" : "12" });
+    if (colSel && colSel.value) params.set("collection", colSel.value);
+    if (mS && mS.value) params.set("media_type", mS.value);
+    const res = await fetch(`/api/vault/search?${params.toString()}`);
+    const data = await res.json();
+    box.innerHTML = "";
+    if (!data.hits || data.hits.length === 0) {
+      box.innerHTML = '<div class="vault-row-meta" style="padding:6px;">No matching excerpts found.</div>';
+      return;
+    }
+    const imgHits = data.hits.filter(h => h.media_kind === "image" || _V_IMG_RE.test(h.rel_path || ""));
+    if (imgHits.length) {
+      const g = document.createElement("div"); g.className = "vault-thumb-grid"; const seen = new Set();
+      for (const h of imgHits) {
+        if (seen.has(h.doc_id)) continue; seen.add(h.doc_id);
+        g.appendChild(_mkVaultThumbCard(h.doc_id, (h.rel_path || "").split(/[\\/]/).pop(), h.rel_path));
+      }
+      box.appendChild(g);
+    }
+    for (const h of data.hits) {
+      if (imgHits.length === data.hits.length) break;
+      const row = document.createElement("div"); row.className = "vault-row clickable";
+      row.addEventListener("click", () => openVaultViewer(h.doc_id, h.title || h.citation));
+      const top = document.createElement("div");
+      top.className = "vault-row-top";
+      const titleEl = document.createElement("span");
+      titleEl.className = "vault-row-path";
+      titleEl.textContent = `${h.citation} (${h.collection})`;
+      const pill = document.createElement("span");
+      const mSrc = h.match_source || "lexical";
+      pill.className = "vault-pill " + (mSrc === "hybrid" ? "indexed" : (mSrc === "semantic" ? "needs_vision" : "metadata_only"));
+      const semTag = typeof h.semantic_score === "number" ? ` ${h.semantic_score.toFixed(2)}` : "";
+      pill.textContent = `${mSrc}${semTag}`;
+      top.appendChild(titleEl);
+      top.appendChild(pill);
+
+      const snip = document.createElement("div");
+      snip.className = "vault-row-meta";
+      snip.style.color = "#cbd5e1";
+      snip.textContent = h.snippet || "";
+
+      row.appendChild(top);
+      row.appendChild(snip);
+      box.appendChild(row);
+    }
+  } catch (err) {
+    box.innerHTML = `<div class="vault-row-meta" style="color:#f87171; padding:6px;">Search error: ${err.message}</div>`;
+  }
+}
+
+async function triggerVaultReindex() {
+  if (vaultReindexing) return;
+  vaultReindexing = true;
+  const sideBtn = document.getElementById("reindexVaultBtn");
+  const modBtn = document.getElementById("modalVaultReindexBtn");
+  if (sideBtn) { sideBtn.disabled = true; sideBtn.textContent = "Scanning..."; }
+  if (modBtn) { modBtn.disabled = true; modBtn.textContent = "Scanning..."; }
+  setVaultFeedback("Scanning D:\\Vault_Docs...");
+  try {
+    const res = await fetch("/api/vault/reindex", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      setVaultFeedback(data.error || "Re-index failed.", true);
+      return;
+    }
+    syncVaultBadge(data.stats);
+    renderVaultCollections(data.collections || []);
+    if (isVaultModalOpen()) {
+      await loadVaultDocuments();
+    }
+    const s = data.summary || {};
+    setVaultFeedback(`Scan OK (${s.elapsed_ms || 0}ms): ${s.scanned || 0} scanned, ${s.moved || 0} moved, ${s.updated || 0} updated, ${s.removed || 0} removed.`);
+  } catch (err) {
+    setVaultFeedback("Re-index error: " + err.message, true);
+  } finally {
+    vaultReindexing = false;
+    if (sideBtn) { sideBtn.disabled = !vaultEnabled; sideBtn.textContent = "Re-index"; }
+    if (modBtn) { modBtn.disabled = !vaultEnabled; modBtn.textContent = "Incremental Re-index"; }
+  }
+}
+
+let vaultLastPolledProcessed = -1;
+
+function renderEnrichStatus(st) {
+  const enrichBtn = document.getElementById("modalVaultEnrichBtn");
+  const kindSel = document.getElementById("vaultEnrichKind");
+  const stopBtn = document.getElementById("modalVaultEnrichStopBtn");
+  const statusEl = document.getElementById("vaultEnrichStatus");
+  const running = Boolean(st && st.running);
+
+  if (enrichBtn) {
+    enrichBtn.disabled = !vaultEnabled || running;
+    enrichBtn.textContent = running ? "Running..." : "Start Background Enrich";
+  }
+  if (kindSel) {
+    kindSel.disabled = running;
+  }
+  if (stopBtn) {
+    stopBtn.style.display = running ? "inline-block" : "none";
+  }
+  if (statusEl) {
+    const ocrTag = (Array.isArray(st?.ocr_languages) && st.ocr_languages.length > 0)
+      ? `OCR: ${st.ocr_languages.join("+")}`
+      : "OCR: no tessdata";
+    const embTag = st?.embed_ready ? "Embed: CPU OK" : "Embed: off";
+    const ffTag = st?.ffmpeg_available ? "ffmpeg OK" : "no ffmpeg";
+    if (running) {
+      statusEl.style.display = "block";
+      const isCpuLane = st.lane === "cpu_ocr" || st.lane === "cpu_embed";
+      statusEl.style.color = st.yielded_to_live ? "#fbbf24" : (isCpuLane ? "#5eead4" : "#c4b5fd");
+      const laneMap = {
+        cpu_ocr: "CPU OCR (0 VRAM)",
+        cpu_embed: "CPU Embed (0 VRAM)",
+        gpu_asr: "LFM3 ASR",
+        gpu_vision: "LFM3 Vision",
+      };
+      const laneTag = laneMap[st.lane] || "Worker";
+      const yieldTag = st.yielded_to_live ? " [YIELDED TO LIVE TURN]" : "";
+      const cur = st.current_file ? ` | ${st.current_file}` : "";
+      const rem = typeof st.remaining === "number" ? `, ${st.remaining} left` : "";
+      statusEl.textContent = `[${laneTag}] ${st.processed || 0} done${rem}${yieldTag}${cur} (ok=${st.succeeded || 0}, archived=${st.skipped || 0})`;
+    } else if (st && st.last_message && st.last_message !== "Idle") {
+      statusEl.style.display = "block";
+      statusEl.style.color = "#94a3b8";
+      statusEl.textContent = `${st.last_message} [${ocrTag} | ${embTag} | ${ffTag}]`;
+    } else {
+      statusEl.style.display = "block";
+      statusEl.style.color = "#64748b";
+      statusEl.textContent = `Worker idle [${ocrTag} | ${embTag} | ${ffTag}]`;
+    }
+  }
+}
+
+async function pollVaultEnrichStatus() {
+  try {
+    const res = await fetch("/api/vault/enrich/status");
+    const st = await res.json();
+    renderEnrichStatus(st);
+    const running = Boolean(st.running);
+    if (running) {
+      vaultEnrichWasRunning = true;
+      const procNow = typeof st.processed === "number" ? st.processed : 0;
+      if (vaultLastPolledProcessed >= 0 && procNow !== vaultLastPolledProcessed && isVaultModalOpen()) {
+        loadVaultOverview();
+      }
+      vaultLastPolledProcessed = procNow;
+      if (isVaultModalOpen()) {
+        if (vaultEnrichPollTimer) clearTimeout(vaultEnrichPollTimer);
+        vaultEnrichPollTimer = setTimeout(pollVaultEnrichStatus, 1800);
+      }
+    } else {
+      if (vaultEnrichPollTimer) {
+        clearTimeout(vaultEnrichPollTimer);
+        vaultEnrichPollTimer = null;
+      }
+      vaultLastPolledProcessed = -1;
+      if (vaultEnrichWasRunning) {
+        vaultEnrichWasRunning = false;
+        loadVaultOverview();
+      }
+    }
+  } catch (err) {
+    console.warn("[LFM3] Enrich status poll error:", err);
+  }
+}
+
+async function startVaultEnrichment() {
+  try {
+    const kindSel = document.getElementById("vaultEnrichKind");
+    const kind = kindSel ? kindSel.value : "all";
+    const payload = {
+      kind,
+      collection: vaultSelectedCollection || null,
+      limit: 0,
+    };
+    const res = await fetch("/api/vault/enrich/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      setVaultFeedback(data.error || "Could not start enrichment.", true);
+      return;
+    }
+    vaultEnrichWasRunning = true;
+    vaultLastPolledProcessed = 0;
+    const scope = vaultSelectedCollection ? ` [${vaultSelectedCollection}]` : "";
+    setVaultFeedback(`Continuous background worker started (${kind}${scope}) ? yields automatically to live turns.`);
+    pollVaultEnrichStatus();
+  } catch (err) {
+    setVaultFeedback("Enrich start error: " + err.message, true);
+  }
+}
+
+async function stopVaultEnrichment() {
+  try {
+    await fetch("/api/vault/enrich/stop", { method: "POST" });
+    setVaultFeedback("Stopping enrichment after current item...");
+  } catch (err) {
+    setVaultFeedback("Stop error: " + err.message, true);
+  }
+}
+
+function openVaultModal() {
+  const modal = document.getElementById("vaultModal");
+  if (!modal) return;
+  modal.classList.add("open");
+  setVaultFeedback("");
+  loadVaultOverview();
+  pollVaultEnrichStatus();
+}
+
+function closeVaultModal() {
+  const modal = document.getElementById("vaultModal");
+  if (modal) modal.classList.remove("open");
+  if (vaultEnrichPollTimer) {
+    clearTimeout(vaultEnrichPollTimer);
+    vaultEnrichPollTimer = null;
+  }
 }
 
 function syncMicButtonUi() {
@@ -462,7 +2354,7 @@ function updateStatus(label, cls) {
   badge.className = "status-badge " + (cls || "");
 }
 
-function isNearBottom(el, thresholdPx = 90) {
+function isNearBottom(el, thresholdPx = 120) {
   if (!el) return true;
   return (el.scrollHeight - el.scrollTop - el.clientHeight) <= thresholdPx;
 }
@@ -484,8 +2376,19 @@ function trimTranscriptDom() {
 function resetTurnDomPointers() {
   activeTurnDomId = null;
   currentThoughtContainer = null;
+  currentToolRow = null;
+  currentToolChips.clear();
   currentAssistantBubble = null;
   currentAssistantTextSpan = null;
+}
+
+function prettyJsonText(raw) {
+  if (!raw) return "{}";
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch (_) {
+    return String(raw);
+  }
 }
 
 function appendSystemMessage(text) {
@@ -553,7 +2456,7 @@ function ensureAssistantBubble(turnId) {
 
     const timeSpan = document.createElement("span");
     timeSpan.className = "msg-time";
-    timeSpan.textContent = `Assistant (${reasoningMode}) • ${nowTimeStr()}`;
+    timeSpan.textContent = `Assistant (${activeTurnLens} · ${activeTurnMode}) • ${nowTimeStr()}`;
     currentAssistantBubble.appendChild(timeSpan);
 
     container.appendChild(currentAssistantBubble);
@@ -581,7 +2484,13 @@ function appendThoughtChunk(turnId, text) {
 
     details.appendChild(summary);
     details.appendChild(pre);
-    bubble.appendChild(details);
+
+    const anchor = currentToolRow || currentAssistantTextSpan;
+    if (anchor) {
+      bubble.insertBefore(details, anchor);
+    } else {
+      bubble.appendChild(details);
+    }
 
     currentThoughtContainer = { details, summary, pre, autoCollapsed: false };
   }
@@ -589,6 +2498,99 @@ function appendThoughtChunk(turnId, text) {
   const stickPre = isNearBottom(currentThoughtContainer.pre, 40);
   currentThoughtContainer.pre.textContent += text;
   scrollToBottomIfNear(currentThoughtContainer.pre, stickPre);
+  scrollToBottomIfNear(container, stickMain);
+}
+
+function ensureToolRow(bubble) {
+  if (!currentToolRow) {
+    currentToolRow = document.createElement("div");
+    currentToolRow.className = "tool-chips-row";
+    if (currentAssistantTextSpan) {
+      bubble.insertBefore(currentToolRow, currentAssistantTextSpan);
+    } else {
+      bubble.appendChild(currentToolRow);
+    }
+  }
+  return currentToolRow;
+}
+
+function appendToolCall(turnId, callId, name, argsStr) {
+  const container = document.getElementById("transcript-container");
+  const stickMain = isNearBottom(container);
+  const bubble = ensureAssistantBubble(turnId);
+  if (!bubble) return;
+
+  const row = ensureToolRow(bubble);
+  const key = callId || `${name}_${currentToolChips.size}`;
+
+  const details = document.createElement("details");
+  details.className = "tool-chip running";
+
+  const summary = document.createElement("summary");
+  summary.textContent = `⚙ ${name || "tool"} (running...)`;
+
+  const pre = document.createElement("pre");
+  pre.className = "tool-payload";
+  pre.textContent = `Args:\n${prettyJsonText(argsStr)}`;
+
+  details.appendChild(summary);
+  details.appendChild(pre);
+  row.appendChild(details);
+
+  currentToolChips.set(key, { details, summary, pre, name: name || "tool", argsStr: argsStr || "{}" });
+  scrollToBottomIfNear(container, stickMain);
+}
+
+function appendToolResult(turnId, callId, name, resultStr, elapsedMs) {
+  const container = document.getElementById("transcript-container");
+  const stickMain = isNearBottom(container);
+  const bubble = ensureAssistantBubble(turnId);
+  if (!bubble) return;
+
+  let chip = callId ? currentToolChips.get(callId) : null;
+  if (!chip) {
+    appendToolCall(turnId, callId, name, "{}");
+    chip = currentToolChips.get(callId || `${name}_${currentToolChips.size - 1}`);
+  }
+  if (!chip) return;
+
+  let isError = false, parsed = null;
+  try {
+    parsed = JSON.parse(resultStr || "{}");
+    if (parsed && typeof parsed === "object" && ("error" in parsed || parsed.ok === false)) {
+      isError = true;
+    }
+  } catch (_) {}
+
+  chip.details.classList.remove("running", "done", "err");
+  chip.details.classList.add(isError ? "err" : "done");
+
+  const msLabel = typeof elapsedMs === "number" ? ` · ${elapsedMs.toFixed(1)}ms` : "";
+  chip.summary.textContent = `${isError ? "✕" : "✓"} ${chip.name}${msLabel}`;
+  chip.pre.textContent = `Args:\n${prettyJsonText(chip.argsStr)}\n\nResult:\n${prettyJsonText(resultStr)}`;
+
+  if (!isError && parsed && Array.isArray(parsed.hits) && parsed.hits.length) {
+    const imgs = [], docs = [], seen = new Set();
+    for (const h of parsed.hits) {
+      if (!h || !h.doc_id || seen.has(h.doc_id)) continue; seen.add(h.doc_id);
+      if (h.media_kind === "image" || _V_IMG_RE.test(h.rel_path || "")) imgs.push(h); else docs.push(h);
+    }
+    if (imgs.length) {
+      const st = document.createElement("div"); st.className = "chat-media-strip";
+      for (const h of imgs.slice(0, 15)) st.appendChild(_mkVaultThumbCard(h.doc_id, (h.rel_path || "").split(/[\\/]/).pop(), h.rel_path));
+      chip.details.insertAdjacentElement("afterend", st);
+    }
+    if (docs.length) {
+      const bar = document.createElement("div"); bar.className = "chat-doc-chips";
+      for (const h of docs.slice(0, 6)) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "chat-doc-chip";
+        const nm = (h.rel_path || h.title || `#${h.doc_id}`).split(/[\\/]/).pop();
+        b.textContent = "Open: " + nm.slice(0, 34); b.title = h.rel_path || "";
+        b.addEventListener("click", () => openVaultViewer(h.doc_id, nm)); bar.appendChild(b);
+      }
+      chip.details.insertAdjacentElement("afterend", bar);
+    }
+  }
   scrollToBottomIfNear(container, stickMain);
 }
 
@@ -620,8 +2622,24 @@ function attachMetricsFooter(metrics) {
   const stickMain = isNearBottom(container);
   const footer = document.createElement("span");
   footer.className = "msg-metrics";
-  footer.textContent =
-    `ASR ${metrics.asr_ms}ms | TTFT ${metrics.qwen_ttft_ms}ms | TTS ${metrics.tts_ms}ms (${metrics.chunks}ch) | Total ${(metrics.total_ms / 1000).toFixed(2)}s | VRAM ${metrics.vram_gb}GB`;
+
+  const parts = [];
+  if (metrics.input_mode === "text") {
+    parts.push("Desk");
+  } else {
+    parts.push(`ASR ${metrics.asr_ms}ms`);
+  }
+  parts.push(`TTFT ${metrics.qwen_ttft_ms}ms`);
+  if (Array.isArray(metrics.tools_used) && metrics.tools_used.length > 0) {
+    parts.push(`Tools ${metrics.tools_used.length} (${metrics.tool_ms}ms)`);
+  }
+  if (metrics.chunks > 0 || metrics.input_mode !== "text") {
+    parts.push(`TTS ${metrics.tts_ms}ms (${metrics.chunks}ch)`);
+  }
+  parts.push(`Total ${(metrics.total_ms / 1000).toFixed(2)}s`);
+  parts.push(`VRAM ${metrics.vram_gb}GB`);
+
+  footer.textContent = parts.join(" | ");
   currentAssistantBubble.appendChild(footer);
   scrollToBottomIfNear(container, stickMain);
 }
@@ -680,17 +2698,25 @@ function captureCurrentFrameBase64() {
 
 // --- Web Audio Context & Gapless Fade Playback ---
 async function ensureAudioContext() {
-  if (!audioCtx) {
+  if (!audioCtx || audioCtx.state === "closed") {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    playbackGainNode = null;
+    playbackAnalyser = null;
     workletRegistered = false;
   }
-  if (audioCtx.state === "suspended") {
+  if (audioCtx.state !== "running") {
     await audioCtx.resume();
   }
   if (!playbackGainNode) {
+    if (!playbackAnalyser || playbackAnalyser.context !== audioCtx) {
+      playbackAnalyser = audioCtx.createAnalyser();
+      playbackAnalyser.fftSize = 256;
+      playbackAnalyser.smoothingTimeConstant = 0.72;
+    }
     playbackGainNode = audioCtx.createGain();
     playbackGainNode.gain.value = 1.0;
     playbackGainNode.connect(audioCtx.destination);
+    playbackGainNode.connect(playbackAnalyser);
   }
   return audioCtx;
 }
@@ -710,9 +2736,15 @@ function cutAudioOutput() {
       oldGain.gain.linearRampToValueAtTime(0.0001, now + 0.012);
     } catch (_) {}
 
+    if (!playbackAnalyser || playbackAnalyser.context !== audioCtx) {
+      playbackAnalyser = audioCtx.createAnalyser();
+      playbackAnalyser.fftSize = 256;
+      playbackAnalyser.smoothingTimeConstant = 0.72;
+    }
     playbackGainNode = audioCtx.createGain();
     playbackGainNode.gain.value = 1.0;
     playbackGainNode.connect(audioCtx.destination);
+    playbackGainNode.connect(playbackAnalyser);
 
     for (const node of fadingNodes) {
       node.onended = null;
@@ -826,12 +2858,26 @@ function setMicMuted() {
   if (silenceTimer) {
     clearTimeout(silenceTimer);
     silenceTimer = null;
+    silenceStartedAt = 0;
   }
+  let committedOnMute = false;
   if (isSpeakingToMic) {
     isSpeakingToMic = false;
+    const spokenMs = turnSpeechMs;
     turnSpeechMs = 0;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "abort_turn" }));
+      if (spokenMs >= MIN_UTTERANCE_MS) {
+        committedOnMute = true;
+        isBackendProcessing = true;
+        updateStatus("Processing...", "processing");
+        ws.send(JSON.stringify({
+          type: "commit_turn",
+          image: captureCurrentFrameBase64(),
+          ...getSessionConfigPayload(),
+        }));
+      } else {
+        ws.send(JSON.stringify({ type: "abort_turn" }));
+      }
     }
   }
 
@@ -842,7 +2888,7 @@ function setMicMuted() {
   if (vu) vu.style.width = "0%";
 
   syncMicButtonUi();
-  refreshIdleStatus();
+  if (!committedOnMute) refreshIdleStatus();
 }
 
 function handleAudioFrame(pcm16Buffer, rms, frameMs) {
@@ -874,6 +2920,7 @@ function handleAudioFrame(pcm16Buffer, rms, frameMs) {
     return;
   }
 
+  lastMicRms = rms;
   if (rms > vadThreshold) {
     turnSpeechMs += frameMs;
     if (!isSpeakingToMic) {
@@ -884,14 +2931,17 @@ function handleAudioFrame(pcm16Buffer, rms, frameMs) {
     if (silenceTimer) {
       clearTimeout(silenceTimer);
       silenceTimer = null;
+      silenceStartedAt = 0;
     }
     ws.send(pcm16Buffer);
   } else if (isSpeakingToMic) {
     ws.send(pcm16Buffer);
     if (!silenceTimer) {
+      silenceStartedAt = performance.now();
       silenceTimer = setTimeout(() => {
         isSpeakingToMic = false;
         silenceTimer = null;
+        silenceStartedAt = 0;
         if (vu) vu.style.width = "0%";
 
         if (turnSpeechMs < MIN_UTTERANCE_MS) {
@@ -906,12 +2956,12 @@ function handleAudioFrame(pcm16Buffer, rms, frameMs) {
             ws.send(JSON.stringify({
               type: "commit_turn",
               image: captureCurrentFrameBase64(),
-              reasoning_mode: reasoningMode,
+              ...getSessionConfigPayload(),
             }));
           }
         }
         turnSpeechMs = 0;
-      }, SILENCE_DURATION_MS);
+      }, silenceDurationMs);
     }
   }
 }
@@ -983,6 +3033,212 @@ async function startMicCapture() {
   silentGainNode.connect(audioCtx.destination);
 }
 
+// --- Desk Mode Text Turn ---
+function autoResizeDeskInput() {
+  const input = document.getElementById("deskInput");
+  const bar = document.getElementById("desk-bar");
+  if (!input) return;
+  const cap = bar && bar.classList.contains("floating") ? 380 : 240;
+  input.style.height = "auto";
+  input.style.height = Math.min(cap, input.scrollHeight) + "px";
+}
+
+function initFloatingDeskComposer() {
+  const bar = document.getElementById("desk-bar");
+  const btn = document.getElementById("deskFloatBtn");
+  const handle = document.getElementById("desk-drag-handle");
+  if (!bar || !btn || !handle) return;
+
+  const clampPos = (left, top) => {
+    const r = bar.getBoundingClientRect();
+    const maxL = Math.max(8, window.innerWidth - Math.min(r.width || 400, window.innerWidth) - 8);
+    const maxT = Math.max(8, window.innerHeight - Math.min(r.height || 100, window.innerHeight) - 8);
+    return [Math.max(8, Math.min(left, maxL)), Math.max(8, Math.min(top, maxT))];
+  };
+
+  const applyFloat = (floating) => {
+    bar.classList.toggle("floating", floating);
+    btn.textContent = floating ? "Dock" : "Float";
+    btn.classList.toggle("active", floating);
+    localStorage.setItem("lfm3_desk_float", floating ? "1" : "0");
+    if (floating) {
+      let pos = null;
+      try { pos = JSON.parse(localStorage.getItem("lfm3_desk_pos") || "null"); } catch {}
+      const defL = Math.max(16, Math.round((window.innerWidth - Math.min(580, window.innerWidth * 0.92)) / 2));
+      const defT = Math.max(40, window.innerHeight - 170);
+      const [cl, ct] = clampPos(pos ? pos.left : defL, pos ? pos.top : defT);
+      bar.style.left = cl + "px";
+      bar.style.top = ct + "px";
+    } else {
+      bar.style.left = "";
+      bar.style.top = "";
+      bar.style.width = "";
+      bar.style.height = "";
+    }
+    autoResizeDeskInput();
+  };
+
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    applyFloat(!bar.classList.contains("floating"));
+  });
+
+  let dragging = false, offX = 0, offY = 0;
+  handle.addEventListener("pointerdown", (e) => {
+    if (!bar.classList.contains("floating")) return;
+    dragging = true;
+    const r = bar.getBoundingClientRect();
+    offX = e.clientX - r.left;
+    offY = e.clientY - r.top;
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const [cl, ct] = clampPos(e.clientX - offX, e.clientY - offY);
+    bar.style.left = cl + "px";
+    bar.style.top = ct + "px";
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    const r = bar.getBoundingClientRect();
+    localStorage.setItem("lfm3_desk_pos", JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top) }));
+  };
+  handle.addEventListener("pointerup", endDrag);
+  handle.addEventListener("pointercancel", endDrag);
+  window.addEventListener("resize", () => {
+    if (!bar.classList.contains("floating")) return;
+    const r = bar.getBoundingClientRect();
+    const [cl, ct] = clampPos(r.left, r.top);
+    bar.style.left = cl + "px";
+    bar.style.top = ct + "px";
+  });
+
+  if (localStorage.getItem("lfm3_desk_float") === "1") applyFloat(true);
+}
+
+function initVoiceScope() {
+  const canvas = document.getElementById("voiceScope");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  let waveBuf = null;
+  let phase = 0;
+
+  function draw() {
+    const cssW = canvas.clientWidth || 300;
+    const cssH = canvas.clientHeight || 34;
+    if (canvas.width !== cssW || canvas.height !== cssH) {
+      canvas.width = cssW;
+      canvas.height = cssH;
+    }
+    const mid = cssH / 2;
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, mid);
+    ctx.lineTo(cssW, mid);
+    ctx.stroke();
+
+    if (isPlayingAudio && playbackAnalyser) {
+      if (!waveBuf || waveBuf.length !== playbackAnalyser.fftSize) {
+        waveBuf = new Uint8Array(playbackAnalyser.fftSize);
+      }
+      playbackAnalyser.getByteTimeDomainData(waveBuf);
+      const grad = ctx.createLinearGradient(0, 0, cssW, 0);
+      grad.addColorStop(0, "#38bdf8");
+      grad.addColorStop(0.5, "#a78bfa");
+      grad.addColorStop(1, "#38bdf8");
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const step = cssW / (waveBuf.length - 1);
+      for (let i = 0; i < waveBuf.length; i++) {
+        const v = (waveBuf[i] - 128) / 128;
+        const y = mid + v * (cssH * 0.44);
+        if (i === 0) ctx.moveTo(0, y);
+        else ctx.lineTo(i * step, y);
+      }
+      ctx.stroke();
+    } else if (isSpeakingToMic) {
+      phase += 0.18;
+      const amp = Math.min(1, lastMicRms * 10) * (cssH * 0.38);
+      ctx.strokeStyle = silenceStartedAt ? "#f59e0b" : "#34d399";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = 0; x <= cssW; x += 4) {
+        const env = Math.sin((x / cssW) * Math.PI);
+        const y = mid + Math.sin(x * 0.045 + phase) * amp * env;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (silenceStartedAt > 0 && silenceDurationMs > 0) {
+        const frac = Math.min(1, (performance.now() - silenceStartedAt) / silenceDurationMs);
+        ctx.fillStyle = "rgba(245, 158, 11, 0.78)";
+        ctx.fillRect(0, cssH - 3, cssW * (1 - frac), 3);
+      }
+    } else if (isBackendProcessing) {
+      phase += 0.045;
+      const pos = (Math.sin(phase) * 0.5 + 0.5) * cssW;
+      const w = Math.max(48, cssW * 0.16);
+      const grad = ctx.createLinearGradient(pos - w, 0, pos + w, 0);
+      grad.addColorStop(0, "rgba(56, 189, 248, 0)");
+      grad.addColorStop(0.5, "rgba(129, 140, 248, 0.95)");
+      grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.max(0, pos - w), mid);
+      ctx.lineTo(Math.min(cssW, pos + w), mid);
+      ctx.stroke();
+    }
+
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+}
+
+function sendDeskTurn() {
+  const input = document.getElementById("deskInput");
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = "";
+  autoResizeDeskInput();
+
+  cutAudioOutput();
+  isSpeakingToMic = false;
+  turnSpeechMs = 0;
+  bargeInSpeechMs = 0;
+  if (silenceTimer) {
+    clearTimeout(silenceTimer);
+    silenceTimer = null;
+  }
+
+  if (deskSpeakReply) {
+    ensureAudioContext().catch(() => {});
+  }
+
+  isBackendProcessing = true;
+  updateStatus("Processing...", "processing");
+
+  ensureSocket(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: "text_turn",
+        text,
+        image: captureCurrentFrameBase64(),
+        speak: deskSpeakReply,
+        ...getSessionConfigPayload(),
+      }));
+    }
+  });
+}
+
 // --- WebSocket Connection & Epoch-Fenced Message Router ---
 function ensureSocket(callback) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1007,8 +3263,19 @@ function ensureSocket(callback) {
     console.log("[LFM3] WebSocket connected.");
     minAcceptedTurnId = 0;
     awaitingInterruptAck = false;
-    if (userSelectedMode) {
-      ws.send(JSON.stringify({ type: "set_config", reasoning_mode: reasoningMode }));
+    const hasSessionOverrides = (
+      userSelectedMode
+      || userSelectedLens
+      || !useEpistemicBase
+      || !useCoreProfile
+      || customLensPrompt.length > 0
+      || Math.abs(customLensTemp - 0.70) > 0.001
+    );
+    if (hasSessionOverrides) {
+      ws.send(JSON.stringify({
+        type: "set_config",
+        ...getSessionConfigPayload(),
+      }));
     }
     refreshIdleStatus();
     if (callback) callback();
@@ -1028,6 +3295,27 @@ function ensureSocket(callback) {
       } else if (msg.reasoning_mode && msg.reasoning_mode === reasoningMode) {
         syncReasoningModeUi(msg.reasoning_mode);
       }
+      if (Array.isArray(msg.available_lenses) || msg.role_lens) {
+        const targetLens = (!userSelectedLens && msg.role_lens) ? msg.role_lens : roleLens;
+        syncRoleLensUi(targetLens, msg.available_lenses);
+      }
+      if (msg.memory_stats) {
+        syncMemoryBadge(msg.memory_stats);
+      }
+      if (msg.vault_stats) {
+        syncVaultBadge(msg.vault_stats);
+      }
+      return;
+    }
+
+    if (msg.type === "distill_result") {
+      if (msg.req_id !== currentDistillReqId) return;
+      distillInFlight = false;
+      const distillBtn = document.getElementById("distillSessionBtn");
+      const modalDistillBtn = document.getElementById("modalDistillBtn");
+      if (distillBtn) distillBtn.disabled = !memoryEnabled;
+      if (modalDistillBtn) modalDistillBtn.disabled = false;
+      renderDistillProposals(msg);
       return;
     }
 
@@ -1046,6 +3334,8 @@ function ensureSocket(callback) {
       isBackendProcessing = true;
       resetTurnDomPointers();
       activeTurnDomId = msg.turn_id;
+      activeTurnMode = msg.reasoning_mode || reasoningMode;
+      activeTurnLens = msg.role_lens || roleLens;
       updateStatus("Processing...", "processing");
 
     } else if (msg.type === "user_transcript" && msg.text) {
@@ -1053,6 +3343,12 @@ function ensureSocket(callback) {
 
     } else if (msg.type === "thought_chunk" && msg.text) {
       appendThoughtChunk(msg.turn_id, msg.text);
+
+    } else if (msg.type === "tool_call") {
+      appendToolCall(msg.turn_id, msg.call_id, msg.name, msg.args);
+
+    } else if (msg.type === "tool_result") {
+      appendToolResult(msg.turn_id, msg.call_id, msg.name, msg.result, msg.elapsed_ms);
 
     } else if (msg.type === "text_chunk" && msg.text) {
       appendAssistantChunk(msg.turn_id, msg.text);
@@ -1079,6 +3375,12 @@ function ensureSocket(callback) {
         const el = document.getElementById("history-count");
         if (el) el.textContent = String(msg.history_turns);
       }
+      if (msg.memory_stats) {
+        syncMemoryBadge(msg.memory_stats);
+        if (isMemoryModalOpen()) {
+          loadMemoryProfile();
+        }
+      }
       if (msg.metrics) {
         attachMetricsFooter(msg.metrics);
       }
@@ -1091,6 +3393,7 @@ function ensureSocket(callback) {
     console.warn("[LFM3] WebSocket closed.");
     ws = null;
     isBackendProcessing = false;
+    distillInFlight = false;
     cutAudioOutput();
     setMicMuted();
     updateStatus("Disconnected", "");
@@ -1160,13 +3463,21 @@ function clearContext() {
 
 window.addEventListener("DOMContentLoaded", () => {
   syncVadUi();
+  syncDeskSpeakUi();
   syncMicButtonUi();
+  populateCategorySelect(document.getElementById("memCatInput"), memoryCategories[0]);
   ensureSocket();
 
   document.getElementById("vadSlider")?.addEventListener("input", (e) => {
     vadThreshold = parseFloat(e.target.value);
     localStorage.setItem("lfm3_vad_threshold", vadThreshold.toFixed(3));
     syncVadUi();
+  });
+  syncSilenceUi();
+  document.getElementById("silenceSlider")?.addEventListener("input", (e) => {
+    silenceDurationMs = parseInt(e.target.value, 10);
+    localStorage.setItem("lfm3_silence_ms", String(silenceDurationMs));
+    syncSilenceUi();
   });
 
   document.getElementById("micToggleBtn")?.addEventListener("click", (e) => {
@@ -1203,12 +3514,180 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  document.querySelectorAll("#lens-selector .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectRoleLens(btn.dataset.lens, btn);
+    });
+  });
+
+  document.getElementById("toggleBaseBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    useEpistemicBase = !useEpistemicBase;
+    sessionStorage.setItem("lfm3_use_base", useEpistemicBase ? "1" : "0");
+    syncCustomAndLayerUi();
+    pushSessionConfig();
+  });
+
+  document.getElementById("toggleProfileBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    useCoreProfile = !useCoreProfile;
+    sessionStorage.setItem("lfm3_use_profile", useCoreProfile ? "1" : "0");
+    syncCustomAndLayerUi();
+    pushSessionConfig();
+  });
+
+  document.getElementById("customLensPrompt")?.addEventListener("input", (e) => {
+    customLensPrompt = e.target.value;
+    sessionStorage.setItem("lfm3_custom_prompt", customLensPrompt);
+    scheduleCustomConfigPush(300);
+  });
+
+  document.getElementById("customTempSlider")?.addEventListener("input", (e) => {
+    customLensTemp = parseFloat(e.target.value);
+    if (Number.isNaN(customLensTemp)) customLensTemp = 0.70;
+    sessionStorage.setItem("lfm3_custom_temp", customLensTemp.toFixed(2));
+    const valEl = document.getElementById("customTempVal");
+    if (valEl) valEl.textContent = customLensTemp.toFixed(2);
+    scheduleCustomConfigPush(200);
+  });
+
+  document.getElementById("clearCustomPromptBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    customLensPrompt = "";
+    sessionStorage.removeItem("lfm3_custom_prompt");
+    const promptEl = document.getElementById("customLensPrompt");
+    if (promptEl) promptEl.value = "";
+    pushSessionConfig();
+  });
+
+  syncCustomAndLayerUi();
+
   document.getElementById("clearHistoryBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
     e.currentTarget.blur();
     clearContext();
   });
 
+  document.getElementById("openVaultBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    openVaultModal();
+  });
+
+  document.getElementById("reindexVaultBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    triggerVaultReindex();
+  });
+
+  document.getElementById("closeVaultModalBtn")?.addEventListener("click", () => closeVaultModal());
+  document.getElementById("vaultBrowseMedia")?.addEventListener("change", () => loadVaultDocuments());
+document.getElementById("vaultSearchMedia")?.addEventListener("change", () => { if (document.getElementById("vaultSearchInput")?.value.trim()) runVaultSearch(); });
+document.getElementById("closeVaultViewerBtn")?.addEventListener("click", closeVaultViewer);
+document.getElementById("vaultViewerModal")?.addEventListener("click", (e) => { if (e.target && e.target.id === "vaultViewerModal") closeVaultViewer(); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.getElementById("vaultViewerModal")?.classList.contains("open")) { e.stopImmediatePropagation(); closeVaultViewer(); } }, true);
+document.getElementById("vaultModal")?.addEventListener("click", (e) => {
+    if (e.target && e.target.id === "vaultModal") closeVaultModal();
+  });
+  document.getElementById("modalVaultRefreshBtn")?.addEventListener("click", () => {
+    setVaultFeedback("");
+    loadVaultOverview();
+  });
+  document.getElementById("modalVaultReindexBtn")?.addEventListener("click", () => triggerVaultReindex());
+  document.getElementById("modalVaultEnrichBtn")?.addEventListener("click", () => startVaultEnrichment());
+  document.getElementById("modalVaultEnrichStopBtn")?.addEventListener("click", () => stopVaultEnrichment());
+  document.getElementById("vaultSearchBtn")?.addEventListener("click", () => runVaultSearch());
+  document.getElementById("vaultSearchInput")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runVaultSearch();
+    }
+  });
+  document.querySelectorAll("#vaultStatusTabs .vault-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      vaultSelectedStatus = btn.dataset.status || "";
+      document.querySelectorAll("#vaultStatusTabs .vault-tab-btn").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      loadVaultDocuments();
+    });
+  });
+
+  document.getElementById("openMemoryBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    openMemoryModal();
+  });
+
+  document.getElementById("distillSessionBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    requestSessionDistill();
+  });
+
+  document.getElementById("closeMemoryModalBtn")?.addEventListener("click", () => closeMemoryModal());
+  document.getElementById("memoryModal")?.addEventListener("click", (e) => {
+    if (e.target && e.target.id === "memoryModal") closeMemoryModal();
+  });
+
+  document.getElementById("memSaveBtn")?.addEventListener("click", () => saveProfileEntry());
+  document.getElementById("memValInput")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveProfileEntry();
+    }
+  });
+  document.getElementById("modalRefreshBtn")?.addEventListener("click", () => {
+    setMemoryFeedback("");
+    loadMemoryProfile();
+  });
+  document.getElementById("modalDistillBtn")?.addEventListener("click", () => requestSessionDistill());
+  document.getElementById("discardDistillBtn")?.addEventListener("click", () => hideDistillBox());
+  document.getElementById("approveDistillBtn")?.addEventListener("click", () => commitApprovedDistill());
+
+  const deskInput = document.getElementById("deskInput");
+  deskInput?.addEventListener("input", autoResizeDeskInput);
+  initFloatingDeskComposer();
+  initVoiceScope();
+  deskInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendDeskTurn();
+    }
+  });
+
+  document.getElementById("deskSendBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    sendDeskTurn();
+  });
+
+  document.getElementById("deskSpeakBtn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.currentTarget.blur();
+    deskSpeakReply = !deskSpeakReply;
+    localStorage.setItem("lfm3_desk_speak", deskSpeakReply ? "1" : "0");
+    syncDeskSpeakUi();
+  });
+
   window.addEventListener("keydown", (e) => {
+    if (e.code === "Escape") {
+      e.preventDefault();
+      if (isVaultModalOpen()) {
+        closeVaultModal();
+      } else if (isMemoryModalOpen()) {
+        closeMemoryModal();
+      } else {
+        triggerInterrupt();
+      }
+      return;
+    }
+
+    if (isMemoryModalOpen() || isVaultModalOpen()) return;
+
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
@@ -1216,9 +3695,6 @@ window.addEventListener("DOMContentLoaded", () => {
       if (tag === "SUMMARY") return;
       e.preventDefault();
       toggleMicMute();
-    } else if (e.code === "Escape") {
-      e.preventDefault();
-      triggerInterrupt();
     }
   });
 });

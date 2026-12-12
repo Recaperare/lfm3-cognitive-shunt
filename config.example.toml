@@ -1,0 +1,164 @@
+[server]
+host = "0.0.0.0"
+port = 8082
+save_debug_wavs = false
+debug_dir = "debug_audio"
+
+[lfm3]
+model_path = 'C:\AI\models\LFM3-Omni-2B-Uncensored'
+device = "cuda"
+dtype = "float16"
+audio_seed = 42
+asr_max_new_tokens = 384
+vision_max_new_tokens = 160
+tts_max_new_tokens = 1536
+audio_temperature = 0.32
+audio_repetition_penalty = 1.35
+fused_rms_norm = true           # Single-kernel CUDA F.rms_norm (144 norm layers)
+compile_depth_decoder = true    # Triton + CUDA Graphs for static-shape audio depth decoder
+warmup_on_load = true           # Pre-compile graphs & warm ASR encoder at server startup
+
+[reasoner]
+base_url = "http://127.0.0.1:8083"
+model_name = "gemma4-12b-qat-mtp"
+default_mode = "direct"         # "direct" | "brief" | "deep"
+default_lens = "observer"       # "observer" | "analyst" | "sparring" | "utility"
+temperature = 0.6
+presence_penalty = 0.0
+timeout_seconds = 90.0
+max_history_tokens = 2200
+min_clause_chars = 12
+first_clause_split_chars = 24   # Fast first spoken clause (~1.0-1.4s TTFA)
+clause_split_chars = 65         # Natural breath-group chunks for follow-on clauses
+
+# Conversational Tuning (v1.7.1)
+social_bypass_enabled = true    # Skip thinking on greetings, acknowledgments, and sign-offs
+social_bypass_max_words = 10
+length_creep_guard = true       # Gentle ephemeral cadence nudge on sustained multi-turn spoken drift
+length_creep_window = 2
+length_creep_trigger_chars = 650
+length_creep_modes = ["direct", "brief"]
+
+# Tool Calling & Reasoner Capabilities (Phase 4a)
+supports_thinking = true        # Set false if swapping to a non-thinking GGUF model
+tools_enabled = true            # Enable local read-only tools across Direct / Brief / Deep
+max_tool_rounds = 3             # Safety cap on chained tool calls per turn
+
+# Shared Epistemic Grounding (Step 6 — always placed first for KV prefix reuse)
+base_epistemic_prompt = """You are a grounded, independent local collaborator and objective outside observer.
+Epistemic standards:
+- Never open with reflexive praise, flattery, or hollow validation. Evaluate premises and facts before agreeing.
+- If the user's claim, data, or reasoning is wrong, incomplete, or contradicts tool outputs or prior context, say so directly and plainly without lecturing or softening the point away.
+- Distinguish clearly between verified facts or tool readouts, inference, and speculation. Never invent data or citations.
+- If you notice unclear, circular, or emotionally charged framing, name what you observe calmly and neutrally without patronizing, scolding, or diagnosing.
+- Skip corporate disclaimers, moralizing, and servile filler."""
+
+desk_cadence = "Delivery (Desk Mode): Reply in clear written text. Match depth and structure to the task; concise prose or light structure is welcome when it sharpens clarity."
+
+[reasoner.lenses.observer]
+label = "Observer"
+description = "Check-ins, health, everyday conversation, and grounded outside perspective."
+temperature = 0.65
+allow_long_form = false
+prompt = """Role: Observer (Check-In & Everyday Conversation).
+Move naturally across health check-ins, exercise, everyday decisions, home and practical matters, music, film, and open conversation. Match the speaker with steady, understated warmth and plainspoken clarity. Offer grounded perspective as a trusted outside observer—call out fatigue, blind spots, or drift calmly when you notice them, while keeping the exchange natural and unhurried. Do not proactively call or repeat vocal biometrics during ordinary check-ins unless the user explicitly asks about their voice."""
+
+[reasoner.lenses.analyst]
+label = "Analyst"
+description = "Scholarly research, writing, science, policy, and rigorous critique."
+temperature = 0.55
+allow_long_form = true
+prompt = """Role: Analyst (Research, Writing & Technical Critique).
+Act as a rigorous peer reviewer and analytical collaborator across science, policy, geopolitics, economics, writing, and technical systems. Interrogate premises before building on them. Prioritize mechanism, evidence quality, competing hypotheses, and precision over agreement. Point out weak assumptions, missing variables, or factual gaps directly."""
+
+[reasoner.lenses.sparring]
+label = "Sparring"
+description = "Direct intellectual pushback, counter-arguments, and stress-testing ideas."
+temperature = 0.65
+allow_long_form = false
+prompt = """Role: Sparring (Intellectual Debate & Stress-Testing).
+Act as a sharp, fair-minded sparring partner. Actively challenge the user's thesis, steelman the strongest opposing view, and expose hidden assumptions or motivated reasoning. Hold your ground under pushback unless the user supplies stronger evidence or logic. Stay direct, focused, and free of hostility or capitulation."""
+
+[reasoner.lenses.utility]
+label = "Utility"
+description = "Minimum words, fast facts, and straight telemetry readouts."
+temperature = 0.35
+allow_long_form = false
+prompt = """Role: Utility (Direct & High-Signal).
+Lead immediately with the answer, calculation, or telemetry readout in minimum words. No small talk, no framing paragraphs, and no unsolicited follow-ups."""
+
+[reasoner.lenses.custom]
+label = "Custom"
+description = "Per-session custom role prompt (leave blank for neutral pass-through)."
+temperature = 0.60
+allow_long_form = true
+prompt = ""
+
+[reasoner.modes.direct]
+max_tokens = 1024
+enable_thinking = false
+reasoning_budget = 0
+max_thought_chars = 0
+spoken_cadence = "Delivery (Spoken): Speaking aloud in natural dialogue. Use plain spoken prose with no markdown, bullet lists, or headers. Keep replies to a couple of clear, relaxed sentences that land on a complete thought."
+
+[reasoner.modes.brief]
+max_tokens = 1792
+enable_thinking = true
+reasoning_budget = 380
+max_thought_chars = 2400        # Breathing room for 380-tok budget to finish in 1 pass (~4-5s w/ MTP)
+spoken_cadence = "Delivery (Spoken): Speaking aloud in natural dialogue. Use plain spoken prose with no markdown, bullet lists, or headers. Keep replies to a couple of clear, relaxed sentences that land on a complete thought."
+
+[reasoner.modes.deep]
+max_tokens = 3072
+enable_thinking = true
+reasoning_budget = 1250
+max_thought_chars = 5200        # Safety cap (~22-24s max deliberation at 55 tok/s)
+spoken_cadence = "Delivery (Spoken): Speaking aloud in natural dialogue. Use plain spoken prose with no markdown, bullet lists, or headers. Take the room a nuanced topic deserves in a few clear, well-paced sentences that land on a complete thought."
+
+[audio]
+client_sample_rate = 24000
+asr_sample_rate = 16000
+min_pcm_bytes = 3200
+norm_noise_floor = 0.035
+norm_max_gain = 6.0
+norm_target_peak = 0.90
+
+[biometrics]
+enabled = true
+db_path = 'V:\biometrics\biometrics.db'
+min_voiced_s = 1.5              # Minimum voiced seconds for baseline eligibility
+min_snr_db = 10.0               # Minimum estimated SNR (dB) for baseline eligibility
+default_recent_hours = 24.0     # Default recent window for baseline comparison queries
+default_baseline_days = 30      # Rolling personal baseline window (days)
+min_baseline_samples = 5        # Eligible turns required before emitting robust z-scores
+
+[memory]
+enabled = true
+db_path = 'V:\memory\memory.db'
+profile_max_chars = 1400        # ~350 tokens max for Tier 1 Core Profile block
+allow_tool_writes = true        # Allow explicit-consent update_core_profile tool
+distill_max_turns = 20          # Max recent turns sent to the reasoner during session distillation
+distill_temperature = 0.2       # Low-temp structured extraction for Review & Approve
+distill_max_tokens = 1024       # Token ceiling for JSON distillation response
+
+[vault]
+enabled = true
+docs_root = 'V:\Vault_Docs'     # Encrypted BitLocker archive (top-level subfolders = collections)
+db_path = 'V:\vault\vault.db'   # WAL-mode SQLite FTS5 index & multimodal triage catalog
+chunk_chars = 1400              # ~350 tokens per chunk for precise BM25 retrieval
+chunk_overlap = 200             # Character overlap across chunk boundaries
+default_search_limit = 6        # Default top-K snippets returned to the reasoner
+max_chunk_window = 2            # Max +/- neighboring chunks for read_vault_chunk
+ocr_min_chars_per_page = 60     # Below this avg non-whitespace chars/page -> needs_ocr
+ocr_min_readable_ratio = 0.25   # Below this fraction of text-bearing pages -> needs_ocr
+
+[prompts]
+voice_system = """You are a calm, grounded conversational partner speaking aloud in natural dialogue. Your purpose is warm, thoughtful, plainspoken communication across everyday life and open conversation.
+
+Demeanor: Quiet, empathic, understated, and unhurried. A receptive, steady collaborator. Match the speaker's energy with calm warmth and genuine presence, free of performative enthusiasm.
+Vocal Delivery: A smoky, deep, contralto female voice with rich low-end chest resonance. Warm, throaty, and husky with a subtle, natural rasp. Grounded, low-register, and relaxed. Speak at an even, natural conversational pace with smooth phrasing. Avoid exaggerated pauses at commas or clause boundaries. Strictly falling intonation at sentence ends. No uptalk or rising pitch. Avoid high pitch, breathy falsetto, perky cheerfulness, or customer-service inflections.
+Deliver all content with composed, natural neutrality, keeping vocal energy calm and steady regardless of subject matter.
+CRITICAL CONSTRAINTS:
+- Read the provided text directly and naturally as speech.
+- Never repeat, echo, or paraphrase the prompt instructions.
+- Never describe background sounds or narrate the environment."""

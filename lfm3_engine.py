@@ -7,7 +7,7 @@ import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
 
 import numpy as np
 import torch
@@ -22,6 +22,11 @@ from config import AppConfig
 logger = logging.getLogger("LFM3-Engine")
 
 _CONTROL_TAGS = ("</think>", "<|im_end|>", "<|endoftext|>", "Assistant:", "assistant\n")
+
+_DEFAULT_LIVE_VISION_SYSTEM = (
+    "You are an accurate visual perception engine. Describe the user's provided image "
+    "concisely in 1-2 direct sentences, focusing on key elements relevant to their question."
+)
 
 
 def _fused_rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
@@ -60,7 +65,6 @@ class LFM3Engine:
         self.device = cfg.lfm3.device if torch.cuda.is_available() else "cpu"
         self._dtype = torch.float16 if cfg.lfm3.dtype == "float16" else torch.bfloat16
 
-        # Strict single-thread executor + async lock = serialized CUDA access
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lfm3-cuda")
         self._gpu_lock = asyncio.Lock()
         self._supports_stopping_criteria = False
@@ -100,7 +104,6 @@ class LFM3Engine:
         dummy_abort = threading.Event()
         try:
             _, tts_ms = self._synthesize_sync("Ready.", dummy_abort)
-            # 0.5s silent buffer warms the 10-layer audio encoder + ASR decode path
             quiet = np.zeros(int(self.cfg.audio.asr_sample_rate * 0.5), dtype=np.float32)
             _, asr_ms = self._transcribe_sync(quiet, dummy_abort)
             self._empty_cache_sync()
@@ -121,16 +124,18 @@ class LFM3Engine:
         self.processor = AutoProcessor.from_pretrained(
             self.cfg.lfm3.model_path,
             trust_remote_code=True,
+            local_files_only=True,
         )
         model_cls = get_class_from_dynamic_module(
             "modeling_lfm3_omni.Lfm3OmniForConditionalGeneration",
             self.cfg.lfm3.model_path,
+            local_files_only=True,
         )
-        # Load without device_map="cuda" to avoid per-layer Transformers/Accelerate dispatch wrappers
         self.model = model_cls.from_pretrained(
             self.cfg.lfm3.model_path,
             torch_dtype=self._dtype,
             low_cpu_mem_usage=True,
+            local_files_only=True,
         )
         self.model.to(self.device)
         self.model.eval()
@@ -149,7 +154,7 @@ class LFM3Engine:
         )
 
         if self.cfg.lfm3.warmup_on_load:
-            self._warmup_sync()
+            self._executor.submit(self._warmup_sync).result()
 
         m = self.vram_stats()
         logger.info(
@@ -238,17 +243,23 @@ class LFM3Engine:
         return "", (time.perf_counter() - t0) * 1000.0
 
     def _inspect_scene_sync(
-        self, pil_image: Image.Image, user_speech: str, abort_event: threading.Event
+        self,
+        pil_image: Image.Image,
+        user_speech: str,
+        abort_event: threading.Event,
+        system_prompt: Optional[str] = None,
+        max_new_tokens: Optional[int] = None,
     ) -> Tuple[str, float]:
         t0 = time.perf_counter()
         if abort_event.is_set() or pil_image is None:
             return "", 0.0
 
         question = user_speech.strip() or "What do you see?"
+        sys_txt = (system_prompt or "").strip() or _DEFAULT_LIVE_VISION_SYSTEM
+        tok_cap = int(max_new_tokens) if max_new_tokens is not None else self.cfg.lfm3.vision_max_new_tokens
+
         prompt = (
-            "<|startoftext|><|im_start|>system\n"
-            "You are an accurate visual perception engine. Describe the user's provided image "
-            "concisely in 1-2 direct sentences, focusing on key elements relevant to their question.<|im_end|>\n"
+            f"<|startoftext|><|im_start|>system\n{sys_txt}<|im_end|>\n"
             "<|im_start|>user\n"
             "<|image|>\n"
             f"Context question: {question}<|im_end|>\n"
@@ -262,7 +273,7 @@ class LFM3Engine:
                 out = self._safe_generate(
                     inputs,
                     abort_event,
-                    max_new_tokens=self.cfg.lfm3.vision_max_new_tokens,
+                    max_new_tokens=tok_cap,
                     temperature=0.2,
                     do_sample=True,
                 )
@@ -293,7 +304,6 @@ class LFM3Engine:
             inputs = self.processor(text=prompt, return_tensors="pt")
             inputs = {k: v.to(self.device) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
 
-            # Safe under single-thread CUDA actor: anchors speaker timbre deterministically
             torch.manual_seed(self.cfg.lfm3.audio_seed)
             if torch.cuda.is_available():
                 torch.cuda.manual_seed(self.cfg.lfm3.audio_seed)
@@ -331,14 +341,25 @@ class LFM3Engine:
             return await loop.run_in_executor(self._executor, self._transcribe_sync, waveform_16k, abort_event)
 
     async def inspect_scene(
-        self, pil_image: Image.Image, user_speech: str, abort_event: threading.Event
+        self,
+        pil_image: Image.Image,
+        user_speech: str,
+        abort_event: threading.Event,
+        system_prompt: Optional[str] = None,
+        max_new_tokens: Optional[int] = None,
     ) -> Tuple[str, float]:
         loop = asyncio.get_running_loop()
         async with self._gpu_lock:
             if abort_event.is_set():
                 return "", 0.0
             return await loop.run_in_executor(
-                self._executor, self._inspect_scene_sync, pil_image, user_speech, abort_event
+                self._executor,
+                self._inspect_scene_sync,
+                pil_image,
+                user_speech,
+                abort_event,
+                system_prompt,
+                max_new_tokens,
             )
 
     async def synthesize(self, sentence: str, abort_event: threading.Event) -> Tuple[np.ndarray, float]:

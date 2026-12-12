@@ -1,117 +1,119 @@
-# Decoupled Cognitive Shunt Voice Architecture (CSVA) — v1.6.0
+# Decoupled Cognitive Shunt Voice & Multimodal Architecture (CSVA / CSMA) -- v2.3
 
-A 100% local, low-latency multimodal voice and vision assistant built for single-GPU consumer hardware.
+A 100% local, air-gap-ready, privacy-first multimodal voice, vision, and hybrid RAG assistant built for a single 16 GB consumer GPU.
 
-**Models**
-- **Talker / Sensory I/O:** `OpenIntelligenceNet/LFM3-Omni-2B-Uncensored` (FP16 via PyTorch / `transformers` on CUDA, port `8082`)
-- **Thinker / Reasoner:** `Qwen 3.5 9B` (`qwen-9b-tools.gguf` Q4_K_M GGUF via standalone `llama-server.exe`, port `8083`)
+## Core Models
+
+- **Sensory I/O & Talker (`:8082`, LAN HTTPS):** `LFM3-Omni-2B-Uncensored` (FP16 PyTorch/CUDA on a dedicated 1-worker CUDA actor `lfm3-cuda`, fused RMSNorm, `torch.compile(mode="reduce-overhead")` depth decoder). Handles live ASR, frame-on-commit vision grounding, archival image captioning, and seed-anchored 24 kHz LiquidCodec TTS. **Invariant:** sensory I/O only -- never holds reasoning agency.
+- **Modular Reasoning Brain (`:8083`, `127.0.0.1` HTTP):** Isolated `llama-server.exe` running **Gemma 4 12B QAT + MTP** speculative drafter (`Q4_K_M`, `CTX_SIZE=16384`, `-fa on`, `q8_0` KV cache on main + draft, ~58-107 tok/s, >99% KV prefix cache hit rate).
 
 ---
 
 ## Why a Cognitive Shunt?
 
-Small 2B omni-modal models speak naturally with strong prosodic inflection and fast acoustic/visual perception, but degrade on complex multi-step reasoning. Conversely, 9B+ reasoning models think well but suffer heavy turn latency when bolted onto traditional cascaded STT → LLM → TTS stacks.
+Small 2B omni-modal models hear, see, and speak naturally with strong prosody, but degrade on multi-step reasoning and strict tool schemas. Larger reasoning models think reliably but pay heavy latency and lose acoustic nuance in traditional cascaded STT -> LLM -> TTS stacks.
 
-CSVA isolates each model to what it does best: **LFM3-Omni-2B** handles native speech transcription, frame-on-commit visual grounding, and 24 kHz LiquidCodec speech synthesis, while **Qwen 3.5 9B** runs in an isolated C++ `llama-server.exe` process handling multi-turn dialogue and reasoning over local HTTP/SSE.
+CSVA isolates each model to what it does best: **LFM3-Omni-2B** absorbs raw audio/video tokens and drives 24 kHz speech output, while **Gemma 4 12B** runs in an isolated `llama-server.exe` process with a pure text/tool context window, parallel CPU paralinguistic recovery (`vocal_dsp.py`), and sandboxed local tool calling.
 
 ---
 
 ## Architecture & Data Flow
 
-```text
-[Browser Console: index.html (Thorium / Chromium)]
-  │  24 kHz PCM16 Audio + Live VAD Gate + Optional 640px JPEG Frame on Commit
-  ▼  WebSocket (/ws/direct on :8082)
-[FastAPI Bridge: bridge_native.py]
-  │
-  ├─► Audio DSP (audio_dsp.py)
-  │     • Noise-floor-guarded normalization + torchaudio sinc resample (24 kHz → 16 kHz)
-  │
-  ├─► Serialized CUDA Actor (lfm3_engine.py — LFM3-Omni-2B FP16)
-  │     • Native speech transcription (ASR)
-  │     • Optional frame-on-commit visual scene grounding (Camera / Screen)
-  │
-  ├─► Cognitive Shunt Producer (reasoner_client.py → llama-server.exe :8083)
-  │     • Multi-turn rolling history + llama-server KV prefix cache reuse
-  │     • Dual-channel SSE demuxer (reasoning_content / <think> → UI accordion)
-  │     • Bridge-enforced deliberation cap (Brief / Deep) + Direct zero-think mode
-  │     • Abbreviation- and number-safe clause splitter
-  │
-  └─► Async Queue → Serialized CUDA TTS Consumer (lfm3_engine.py)
-        • Seed-anchored (seed 42) interleaved LiquidCodec synthesis → 24 kHz PCM16
-        • Epoch-tagged (turn_id) audio_chunk frames streamed back over WebSocket
-  ▼
-[Web Audio Gapless Timeline Playback + 12ms Fade-Out Interrupt]
+    [Clients: Desktop Thorium / iPad & Android Brave over LAN HTTPS]
+      |  24 kHz PCM16 Audio + Live VAD Gate + Optional Vision Frame + Desk Composer
+      v  WebSocket (/ws/direct on :8082, LAN Root CA TLS)
+    [FastAPI Bridge: bridge_native.py]
+      |
+      +--> Audio DSP (audio_dsp.py) & Paralinguistics (vocal_dsp.py, 0 VRAM CPU)
+      |      * Noise-floor normalization + torchaudio 24 kHz -> 16 kHz resampling
+      |      * Parallel Median + MAD vocal biomarkers (~175 ms) -> biometrics.db
+      |
+      +--> Serialized CUDA Actor (lfm3_engine.py -- LFM3-Omni-2B FP16)
+      |      * Live speech transcription (ASR) & frame-on-commit visual grounding
+      |
+      +--> Cognitive Shunt Producer (reasoner_client.py -> llama-server.exe :8083)
+      |      * Live /props n_ctx auto-detection & KV-prefix-safe pre-flight guard
+      |      * Dual-channel SSE demuxer (thinking accordion) + Direct/Brief/Deep modes
+      |      * Role lenses (Observer, Analyst, Sparring, Utility, Custom)
+      |      * Local tools (local_tools.py): Hybrid Data Vault, Core Profile, Biometrics
+      |      * Abbreviation-safe clause splitter + final-round prose synthesis cue
+      |
+      +--> Serialized CUDA TTS Consumer (lfm3_engine.py + audio_dsp.py)
+             * TTS hygiene (strips bracket citations, UUIDs, markdown, identity triggers)
+             * Active-speech RMS leveling + soft-knee limiting -> 24 kHz PCM16 stream
+      v
+    [Web Audio Gapless Playback + Voice Oscilloscope + 12 ms Fade-Out Interrupt]
 
 ---
 
-What's New in v1.6.0
+## Highlights in v2.3
 
-Modular Codebase & config.toml: Refactored the monolithic bridge into focused modules (config.py, audio_dsp.py, lfm3_engine.py, reasoner_client.py, bridge_native.py) driven by a single config.toml (Python 3.11 stdlib tomllib, zero hardcoded user paths).
-
-Serialized CUDA Actor & Deterministic turn_id Fencing: All LFM3 inference runs through a single-thread CUDA lock so rapid interrupts or multiple tabs can never collide on GPU memory. Every WebSocket packet is fenced with a monotonic turn_id + interrupt_ack handshake, eliminating stale "zombie" audio chunks.
-
-3-Way Live Reasoning Mode Switch (Direct / Brief / Deep): Switch reasoning depth mid-conversation without restarting llama-server.exe. Includes a collapsible live deliberation drawer and bridge-enforced thought caps so Brief and Deep never stall or exhaust max_tokens.
-
-Multi-Turn Rolling Memory: Token-budgeted FIFO conversation history (ConversationHistory) with a live Stored Turns counter and one-click Clear Context button, achieving up to ~90–99% KV-cache reuse across turns in llama-server.exe.
-Clause-Level Streaming TTS & Gapless Audio: Splits long replies at natural clause boundaries (,, ;, :, —) for faster time-to-first-audio while protecting abbreviations (Dr., e.g.) and decimals (3.14), paired with gapless Web Audio scheduling and a 12 ms GainNode fade-out on interrupt (zero click/pop).
-
-Visual VAD Gate Slider & Toggleable Barge-In: Live sidebar VAD Gate slider with a yellow threshold marker drawn directly on the VU meter, plus a live toggle between Voice VAD (hardened against mouse clicks/chair creaks) and Manual Key (Esc) barge-in.
-Multimodal Vision Feed: Frame-on-commit Camera and Screen Share capture grounded via LFM3-Omni's native vision encoder.
-
-Health & Per-Turn Telemetry: /health endpoint reporting LFM3 VRAM + reasoner reachability, plus per-turn latency metrics (ASR, TTFT, TTS, Total, VRAM) logged to console and rendered per reply.
+- **16K Context Sweet Spot & Context Hardening:** Doubled Gemma 4 12B QAT + MTP context to `16384` tokens (+114 MiB VRAM via hybrid sliding-window attention + `-fa on` + `q8_0` KV cache). Added live `/props` `n_ctx` detection, KV-prefix-safe history trimming, compact tool payloads (~4.1x token reduction), and a final-round synthesis cue to prevent raw JSON tool-call leaks.
+- **Encrypted Local Data Vault & Universal Viewer:** Hybrid SQLite FTS5 + 0-VRAM CPU `multilingual-e5-base` int8 semantic RRF search with move-safe SHA-256 identity tracking (`vault_store.py`, `vault_embed.py`, `vault_media.py`, `ingest_vault.py`). Supports media-type filtering (`image | video | audio | document`), EXIF-oriented thumbnails, HTTP Range video streaming, sandboxed HTML preview, pure-Python RTF/OLE2 `.doc` extraction, a full-screen **Universal Lightbox Viewer**, and inline clickable photo strips inside chat.
+- **Airlock Research Suite (`airlock/` + `airlock_intake.py`):** Air-gap-safe research workflow running on a separate internet-connected workstation. Harvests RSS/civic feeds, YouTube channels, and public-domain libraries (Project Gutenberg, SEP, Internet Archive) into a local Triage UI (`127.0.0.1:8787`), then pushes approved items over authenticated LAN HTTPS into `V:\Vault_Docs`.
+- **Server-Side Audio Leveling & TTS Hygiene (`audio_dsp.py`):** Active-speech RMS leveling (`target_rms=0.19`, `tanh` soft-knee) plus `sanitize_for_tts()` stripping `[bracket citations]`, hex UUIDs, markdown, and LFM3 self-introduction triggers.
+- **Persistent Core Profile & Vocal Biometrics:** Curated Tier 1 Core Profile (`memory_store.py`) with Review & Approve session distillation, alongside rolling 30-day Median + MAD vocal biomarker logging (`vocal_dsp.py`, `biometrics_store.py`).
+- **Desk & Voice Console UX (`index.html`):** Floating/draggable auto-sizing Desk Composer, live Web Audio Voice Oscilloscope + reasoning pulse, Pause Delay slider (`0.8s-5.0s`), Mute-to-Commit, visual VAD Gate threshold marker, and toggleable Voice/Manual barge-in.
+- **Air-Gapped Security & BitLocker Backup:** Designed for an isolated Windows account (`V:\` BitLocker XTS-AES-256 VHDX container for all DBs and raw files), WAL-safe BitLocker USB mirroring (`backup_vault_usb.py`), and ~3s auto-elevating vault lock (`lock_vault_for_gaming.bat`).
 
 ---
 
-C:\AI\lfm3_bridge\
-├── config.toml                   # Paths, ports, audio DSP, prompts, reasoning presets
-├── config.py                     # Typed stdlib tomllib config loader
-├── audio_dsp.py                  # torchaudio sinc resampling, noise-floor guard, TTS sanitizer
-├── lfm3_engine.py                # Single-writer CUDA actor for LFM3 ASR, Vision, and TTS
-├── reasoner_client.py            # Persistent httpx SSE client, demuxer, clause splitter, history
-├── bridge_native.py              # FastAPI server, producer/consumer pipeline, WebSocket router
-├── index.html                    # Dark-mode Web Audio / WebSocket console
-├── run_console.bat               # Launches bridge_native.py on port 8082
-└── llama.cpp Reasoner Shunt.bat  # Launches llama-server.exe on port 8083
+## Repository Layout
+
+    lfm3_bridge/
+    |-- config.example.toml         # Clean config template (copy to config.toml)
+    |-- config.py                   # Typed stdlib tomllib config loader
+    |-- bridge_native.py            # FastAPI LAN HTTPS server, WebSocket & Vault APIs
+    |-- index.html                  # Voice/Desk console, Data Vault UI, Universal Lightbox
+    |-- lfm3_engine.py              # Single-writer CUDA actor (ASR, Vision, Captioning, TTS)
+    |-- reasoner_client.py          # Persistent httpx SSE client, context guard, tool loop
+    |-- local_tools.py              # Sandboxed tool schemas & compact payload executors
+    |-- audio_dsp.py                # Resampling, RMS leveling, TTS text sanitizer
+    |-- vocal_dsp.py                # Parallel 0-VRAM CPU paralinguistic biomarker extractor
+    |-- biometrics_store.py         # Rolling Median/MAD baseline SQLite store
+    |-- memory_store.py             # Tier 1 Core Profile SQLite store
+    |-- vault_store.py              # Move-safe FTS5 + Hybrid RRF Data Vault index
+    |-- vault_embed.py              # 0-VRAM CPU multilingual-e5-base int8 vector engine
+    |-- vault_media.py              # Multimodal triage, EXIF/captioning, ffmpeg/OCR helpers
+    |-- ingest_vault.py             # CLI incremental vault scanner & indexer
+    |-- airlock_intake.py           # Authenticated LAN HTTPS intake endpoint for Airlock
+    |-- backup_vault_usb.py         # WAL-safe BitLocker USB backup & mirror utility
+    |-- bench_lfm3.py               # LFM3-Omni inference micro-benchmark
+    |-- run_console.bat             # Bridge launcher (:8082)
+    |-- lock_vault_for_gaming.bat   # Auto-elevating ~3s stop & BitLocker VHDX detach
+    |-- requirements.txt            # Python dependencies
+    `-- airlock/                    # Workstation Airlock Research Suite backup
+        |-- Open_Airlock_Triage.bat # Launches local Triage UI (127.0.0.1:8787)
+        |-- sources.example.toml    # Feed & YouTube channel source configuration template
+        `-- bin/                    # airlock_db, feed/yt/library harvesters, triage_ui, push_to_vault
 
 ---
 
-Hardware & Observed Benchmarks
+## Hardware & Observed Benchmarks
 
-Host: Windows 11 Pro, NVIDIA GeForce RTX 5060 Ti (16 GB VRAM), CUDA 12.8
-Steady-State VRAM: ~12.2–13.4 GB total (~4.07 GB LFM3 FP16 + Qwen 3.5 9B Q4_K_M + Q8 KV cache on 1 slot), ~40–48 °C
-Reasoner Flags: -np 1 -fa on --cache-type-k q8_0 --cache-type-v q8_0 --jinja --reasoning-format deepseek
-Audio Pipeline: 24 kHz Web Audio capture/playback; torchaudio 24 kHz → 16 kHz anti-aliased ASR input
-
----
-
-QuickStart
-
-Verify paths in config.toml and llama.cpp Reasoner Shunt.bat.
-Start the reasoning backend: run llama.cpp Reasoner Shunt.bat (port 8083).
-Start the multimodal bridge: run run_console.bat (port 8082).
-Verify health at http://localhost:8082/health (or http://<LAN_IP>:8082/health).
-Open http://localhost:8082 in Thorium or Chromium.
-	LAN Mic Note: When connecting from another machine over plain HTTP, whitelist http://<SERVER_IP>:8082 in chrome://flags/	#unsafely-treat-insecure-origin-as-secure.
+- **Host:** Windows 11 Pro, AMD Ryzen 7 9700X, 32 GB DDR5-6000, NVIDIA RTX 5060 Ti (16 GB VRAM), CUDA 12.8
+- **Measured 16K Steady-State VRAM (`nvidia-smi`):** `14,182 MiB` used / `1,869 MiB` free (~13.9 / 16.0 GB Dedicated, zero shared-memory spill under active load, ~44-53 C)
+- **Reasoner Throughput:** ~58-107 tok/s with Gemma 4 12B QAT (`Q4_K_M`) + MTP speculative drafter (84-100% acceptance, >99% KV prefix cache reuse)
+- **Vocal DSP Overhead:** ~175 ms in parallel with ASR, 0 MiB VRAM
 
 ---
 
-Console Controls
+## QuickStart
 
-Space: Mic On / Off (with 350 ms click-debounce)
-Esc: Interrupt active playback/generation (or Mute if idle)
-VAD Gate Slider: Dial just above ambient clicks/creaks using the yellow tick on the VU bar
-Barge-In Mode: Voice VAD | Manual Key
-Reasoning Mode: Direct | Brief | Deep
-Multimodal Feed: Toggle Camera or Screen (frame captured automatically on turn commit)
+1. **Configure:** Copy `config.example.toml` to `config.toml` and verify model and `V:\` storage paths.
+2. **Install Dependencies:** `python -m pip install -r requirements.txt`
+3. **TLS Certificates (LAN HTTPS):** Place your local LAN CA-signed certificate/key in `certs/` (gitignored) so browser microphone and camera APIs work cleanly on LAN clients.
+4. **Mount Vault:** Mount and unlock your encrypted `V:\` container (`V:\memory`, `V:\biometrics`, `V:\vault`, `V:\Vault_Docs`).
+5. **Start Reasoner (`:8083`):** Launch `llama-server.exe` on `127.0.0.1:8083` with `-c 16384 -fa on --cache-type-k q8_0 --cache-type-v q8_0` (plus MTP draft flags if using a speculative drafter).
+6. **Start Bridge (`:8082`):** Run `run_console.bat` and verify `https://<SERVER_IP>:8082/health`.
+7. **Open Console:** Visit `https://<SERVER_IP>:8082` in Thorium (desktop) or Brave (iPad/Android) with your LAN Root CA trusted.
 
 ---
 
-Roadmap (Next Iterations)
+## Roadmap (Next Iterations)
 
-Release microphone tracks cleanly on Mute (clear browser active-mic indicator) and streamline Space / Esc keybind ergonomics.
-Adaptive deliberation gating (auto-bypass thinking on brief social acknowledgments and carry capped Brief scratchpad context forward).
-Sandboxed local tool calling (psutil, nvidia-smi, local file inspection) via the Qwen reasoner shunt.
-Local RAG / persistent cross-session memory.
-LFM3 inference speedups (native Windows CUDA 12.8 causal_conv1d wheel and static KV prefix caching for VOICE_SYSTEM_PROMPT).
-Frontend mic capture migration from ScriptProcessorNode to AudioWorkletNode.
+- **Live Paralinguistic Sidecar (`[voice_cue]`):** Inject a rare 1-line vocal cue into the reasoner only when rolling Median + MAD deviations exceed threshold (0 ms extra latency, 0 VRAM).
+- **Cross-Device Synced Chat Threads:** Shared resumable threads stored in encrypted `V:\memory\memory.db` with a Thread Drawer UI.
+- **Multi-Horizon Memory Ledger:** Active Horizon (1-3 mo) and Mid-Term Context (1-2 yr) tables alongside Tier 1 Core Profile.
+- **Airlock v2:** Any-URL web article harvester, bulk approve, in-UI source manager, and unified library search.
+- **Multimodal & Reasoner Ergonomics:** Saved camera device picker, low-FPS multi-frame webcam ring buffer, and a unified preset manager with a "Desk Mode" heavy MoE reasoner profile (`35B-A3B` class).

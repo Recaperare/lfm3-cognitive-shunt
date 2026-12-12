@@ -39,6 +39,12 @@ audio_dumps/
 .env.local
 *.pem
 *.key
+certs/
+*.crt
+*.token
+*.db
+config.toml
+airlock/sources.toml
 
 # Editor & OS Metadata
 .vscode/

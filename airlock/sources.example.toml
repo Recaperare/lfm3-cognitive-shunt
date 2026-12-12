@@ -1,0 +1,67 @@
+# CSVA Airlock Sources Configuration (Public Example Template)
+# Copy to C:\Airlock\sources.toml on your workstation and customize freely.
+# Setting enabled = false pauses a source without deleting it.
+
+[settings]
+airlock_root = "C:/Airlock"
+default_vault_folder = "Research/Airlock"
+library_vault_folder = "Library"
+max_items_per_feed = 10
+max_videos_per_channel = 6
+fetch_timeout_sec = 20
+user_agent = "CSVA-Airlock-Research/1.0 (Local Personal Reader)"
+
+# Available Vault destination folders shown in the Triage UI
+vault_folders = [
+    "Research/Airlock",
+    "Library/History",
+    "Library/Philosophy",
+    "Library/Literature",
+    "Library/Science",
+]
+
+# ==============================================================================
+# RSS / ATOM FEEDS (Written Articles, Essays, News)
+# ==============================================================================
+
+[[feeds]]
+name = "UN Press Releases"
+url = "https://press.un.org/en/rss.xml"
+category = "world_news"
+vault_folder = "Research/Airlock"
+enabled = true
+
+[[feeds]]
+name = "Ars Technica"
+url = "https://feeds.arstechnica.com/arstechnica/index"
+category = "technology"
+vault_folder = "Research/Airlock"
+enabled = true
+
+[[feeds]]
+name = "Quanta Magazine"
+url = "https://api.quantamagazine.org/feed/"
+category = "science"
+vault_folder = "Library/Science"
+enabled = true
+
+# ==============================================================================
+# YOUTUBE CHANNELS (Long-Form Discussions + Clean Transcripts)
+# min_duration_min filters out Shorts/clips so your triage list stays focused
+# ==============================================================================
+
+[[youtube]]
+name = "PBS NewsHour"
+url = "https://www.youtube.com/@PBSNewsHour/videos"
+category = "world_news"
+vault_folder = "Research/Airlock"
+min_duration_min = 10
+enabled = true
+
+[[youtube]]
+name = "3Blue1Brown"
+url = "https://www.youtube.com/@3blue1brown/videos"
+category = "science"
+vault_folder = "Library/Science"
+min_duration_min = 8
+enabled = true

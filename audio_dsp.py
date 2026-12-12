@@ -63,10 +63,31 @@ def resample_audio(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarra
     ).astype(np.float32)
 
 
-def float32_to_pcm16_bytes(audio_float32: np.ndarray) -> bytes:
+def float32_to_pcm16_bytes(
+    audio_float32: np.ndarray,
+    *,
+    target_rms: float = 0.19,
+    max_gain: float = 4.0,
+    knee: float = 0.78,
+    ceiling: float = 0.92,
+) -> bytes:
+    """Level TTS output to match standard desktop/mobile loudness with soft-knee limiting."""
     if audio_float32.size == 0:
         return b""
-    clipped = np.clip(audio_float32, -1.0, 1.0)
+    x = np.asarray(audio_float32, dtype=np.float32)
+    x = x - float(np.mean(x))
+    active = x[np.abs(x) >= 0.01]
+    rms = float(np.sqrt(np.mean(active * active))) if active.size >= 64 else float(np.sqrt(np.mean(x * x)))
+    if rms >= 0.005:
+        gain = min(target_rms / rms, max_gain)
+        x = x * gain
+    # Linear below knee, smooth tanh soft-knee toward ceiling to prevent plosive clipping
+    abs_x = np.abs(x)
+    over = abs_x > knee
+    if np.any(over):
+        span = max(ceiling - knee, 1e-4)
+        x = np.where(over, np.sign(x) * (knee + span * np.tanh((abs_x - knee) / span)), x)
+    clipped = np.clip(x, -1.0, 1.0)
     return (clipped * 32767.0).astype(np.int16).tobytes()
 
 
@@ -83,20 +104,24 @@ def is_meaningless_transcript(text: str) -> bool:
 
 
 def sanitize_for_tts(text: str) -> str:
-    """Strip markdown/ellipsis drag artifacts and ensure clean terminal punctuation."""
+    """Strip citations, UUIDs, markdown, and LFM3 self-intro triggers for clean speech."""
     cleaned = text.strip()
     if not cleaned:
         return ""
-    cleaned = cleaned.replace("…", " ").replace("...", " ")
+    cleaned = re.sub(r"\[[^\]]{1,180}\]", " ", cleaned)
+    cleaned = re.sub(r"\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4,})+\b|\b[0-9a-fA-F]{16,}\b", "item", cleaned)
+    cleaned = re.sub(r"\bLFM[- ]?3(?:-Omni)?\b", "L F M three", cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.replace("\u2026", " ").replace("...", " ")
     cleaned = re.sub(r"[*_`#]+", "", cleaned)
+    cleaned = re.sub(r"\(\s*\)", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    cleaned = cleaned.rstrip(",;:—- ")
-    if not cleaned:
+    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", cleaned)
+    cleaned = cleaned.rstrip(",;:\u2014- ")
+    if not cleaned or not re.search(r"[A-Za-z0-9\u0600-\u06FF]", cleaned):
         return ""
     if not cleaned.endswith((".", "!", "?")):
         cleaned += "."
     return cleaned
-
 
 def save_debug_wav_sync(directory: Path, filename: str, pcm_bytes: bytes, sr: int) -> None:
     """Run inside a background executor; never blocks the async event loop."""
